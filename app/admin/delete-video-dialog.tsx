@@ -20,6 +20,8 @@ export default function DeleteVideoDialog({ video, busy, onDelete, onCancel, not
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    // Portal events still bubble through the React tree into the Videos form.
+    event.stopPropagation();
     if (busy || !password) return;
     setError("");
     try { await onDelete(video, password); }

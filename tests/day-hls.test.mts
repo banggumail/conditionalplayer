@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeDatabase, getDatabase, findVideo, saveVideo } from "../lib/storage.ts";
+import { closeDatabase, getDatabase, findVideo, saveVideo, readSettingsRow } from "../lib/storage.ts";
 import { createUploadSession, appendUploadChunk, completeUploadSession } from "../lib/resumable-upload.ts";
 import { dayRow, dayDirectory, getDayState, dayPlaylist, readyDayAssets, registerDayUpload, deleteDayAsset, DayError } from "../lib/day-store.ts";
 import { acquireWorker, claimDayJob, processDayJob, validateDayProbe, parseHlsSegments } from "../lib/day-hls.ts";
@@ -27,6 +27,17 @@ after(async () => {
 const probe = () => ({ format: { duration: "3600", format_name: "mov,mp4,m4a,3gp,3g2,mj2" }, streams: [
   { codec_type: "video", codec_name: "h264", width: 160, height: 90, pix_fmt: "yuv420p", avg_frame_rate: "1/1" },
 ] });
+
+test("an unapplied 24/7 upload can be deleted before any settings have been saved", async () => {
+  assert.equal(readSettingsRow(), null);
+  const source = await saveVideo(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]), "unapplied.mp4", "video/mp4");
+  const id = source.url.split("/").pop()!.slice(0, -4);
+  registerDayUpload(id, 0, findVideo(source.url.split("/").pop()!)!);
+  const snapshot = await getSiteSettings(); assert.equal(snapshot.version, 0);
+  assert.deepEqual(deleteDayAsset(id, 0, snapshot), snapshot);
+  assert.equal(findVideo(`${id}.mp4`), null);
+  assert.equal(readSettingsRow(), null);
+});
 
 test("24-hour validation rejects incompatible codecs, pixel formats, audio and durations without transcoding", () => {
   assert.equal(validateDayProbe(probe()).width, 160);
@@ -155,6 +166,8 @@ test("Normal and 24/7 can be saved together, partial schedules work, and publish
   assert.equal(sparsePlaylist.text.match(/#EXT-X-DISCONTINUITY/g)!.length, 1);
   assert.ok(!sparsePlaylist.text.includes("undefined"));
   const published = (await saveSiteSettings({ ...original.settings, playbackMode: "day", daySchedule: ids }, original.version))!;
+  assert.throws(() => deleteDayAsset(processedId, published.version - 1, published), error => error instanceof DayError && error.status === 409);
+  assert.ok(findVideo(`${processedId}.mp4`), "A real settings conflict must leave the video intact");
   const removed = deleteDayAsset(processedId, published.version, published);
   assert.equal(removed.settings.daySchedule[0], null);
   assert.deepEqual(removed.settings.video, published.settings.video);

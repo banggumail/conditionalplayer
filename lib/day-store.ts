@@ -111,7 +111,7 @@ export function deleteDayAsset(id: string, version: number, snapshot: SettingsSn
   db.exec("BEGIN IMMEDIATE");
   try {
     const row = dayRow(id);
-    if (readSettingsRow()?.version !== version || snapshot.version !== version) throw new DayError(409, "다른 창에서 설정이 변경되었습니다. 새로고침 후 다시 삭제해주세요.");
+    if ((readSettingsRow()?.version ?? 0) !== version || snapshot.version !== version) throw new DayError(409, "다른 창에서 설정이 변경되었습니다. 새로고침 후 다시 삭제해주세요.");
     if (row.state === "processing") throw new DayError(409, "HLS 처리 완료 후 삭제해주세요.");
     const published = snapshot.settings.daySchedule.includes(id);
     if (published) {
