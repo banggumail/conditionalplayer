@@ -3,7 +3,7 @@ import { isCurrentWeather, matchesWeatherLocation, type WeatherState } from "./s
 import { DEFAULT_WEATHER_LOCATION, weatherLocationSchema } from "./weather-location.ts";
 import { faviconSchema } from "./favicon-protocol.ts";
 
-export const DEFAULT_SITE_TITLE = "서울에 눈이 내리면";
+export const DEFAULT_SITE_TITLE = "C/P";
 export const precipitationLabels = {
   snow: "눈이 올 때", rain: "비가 올 때", mixed: "비와 눈이 섞여 올 때", dry: "강수가 없을 때",
 } as const;
