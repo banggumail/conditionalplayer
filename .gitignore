@@ -39,6 +39,7 @@ yarn-error.log*
 /outputs/
 /work/
 /WORK_LOG*.md
+/.update-backup/
 
 # OS metadata
 .DS_Store

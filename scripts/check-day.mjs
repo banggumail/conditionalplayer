@@ -82,10 +82,15 @@ try {
   await waitFor(async () => (await request('/api/clock')).ok, 'test server startup');
   assert.equal((await request('/api/admin/day-videos')).status, 401);
   assert.equal((await request('/api/admin/updates')).status, 401);
+  assert.equal((await request('/api/admin/updates', { method: 'POST' })).status, 401);
+  assert.equal((await request('/api/admin/updates', { method: 'POST', headers: { ...headers, Origin: 'https://untrusted.example' } })).status, 403);
+  assert.equal((await request('/api/admin/updates', { method: 'POST', headers })).status, 409);
   const updateResponse = await request('/api/admin/updates', { headers });
   assert.equal(updateResponse.status, 200);
   assert.equal(updateResponse.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await updateResponse.json(), { status: 'unavailable' });
+  const updateStatus = await updateResponse.json();
+  assert.equal(updateStatus.status, 'unavailable');
+  assert.equal(updateStatus.automatic.enabled, false);
   assert.equal((await request('/api/admin/day-videos', { method: 'POST', headers: { ...headers, Origin: 'https://untrusted.example' }, body: '{}' })).status, 403);
   const clock = await json('/api/clock'); assert.ok(Math.abs(clock.now - Date.now()) < 5000);
   await waitFor(async () => (await json('/api/admin/day-videos')).workerOnline, 'worker heartbeat');

@@ -3,6 +3,7 @@ import { SESSION_COOKIE, getCredentials, verifySession, allowedOrigin } from "./
 import { verifyPassword } from "./auth.ts";
 import { consumeLoginAttempt } from "./storage.ts";
 import { DayError } from "./day-store.ts";
+import { readUpdateJob, updateInProgress } from "./server-update.ts";
 
 export class AdminError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -22,6 +23,7 @@ export function assertSameOrigin(request: Request) {
   if (!allowedOrigin(request)) {
     throw new AdminError(403, "허용되지 않은 요청입니다. 관리자 페이지에서 다시 시도해주세요.");
   }
+  if (updateInProgress(readUpdateJob())) throw new AdminError(503, "서버 업데이트 중입니다. 완료 후 다시 시도해주세요.");
 }
 
 export function adminErrorResponse(error: unknown) {
