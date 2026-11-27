@@ -9,7 +9,6 @@ Type=simple
 User=YOUR_USER
 WorkingDirectory=/home/YOUR_USER/conditionalplayer
 Environment=NODE_ENV=production
-Environment=AUTO_UPDATE_ENABLED=1
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env npm start
 Restart=on-failure

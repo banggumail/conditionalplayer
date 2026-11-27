@@ -2,6 +2,8 @@
 
 저장소: https://github.com/banggumail/conditionalplayer
 
+**Debian 12 + Nginx 환경은 [설치 및 사용 설명서](../docs/INSTALL-AND-USAGE.ko.md)를 사용하세요.** 전용 systemd·Nginx 예제는 [debian12/](debian12/)에 있습니다. 아래 내용은 다른 장치에도 적용할 수 있는 일반 배포 안내입니다.
+
 ## 라즈베리파이 최초 설치
 
 64비트 Raspberry Pi OS와 Node.js 24 이상, npm, Git, FFmpeg가 필요합니다. Node.js는 서버에 별도로 설치하고 `node --version`으로 확인하세요. Raspberry Pi 4 4GB에서는 다른 무거운 프로그램을 종료하고 빌드하세요. 영상 저장 공간은 USB SSD를 권장합니다.

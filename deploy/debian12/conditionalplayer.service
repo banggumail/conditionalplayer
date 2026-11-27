@@ -1,0 +1,22 @@
+[Unit]
+Description=Conditional Player and HLS worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=conditionalplayer
+Group=conditionalplayer
+WorkingDirectory=/srv/conditionalplayer
+Environment=NODE_ENV=production
+Environment=PATH=/opt/node24/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env npm start
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

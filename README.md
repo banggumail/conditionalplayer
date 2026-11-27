@@ -2,6 +2,8 @@
 
 GitHub 저장소: https://github.com/banggumail/conditionalplayer
 
+**Debian 12 + Nginx:** [설치 및 사용 설명서](docs/INSTALL-AND-USAGE.ko.md)에서 서버 설치·HTTPS·관리자 사용법·업데이트·백업을 순서대로 확인할 수 있습니다.
+
 라즈베리파이 설치, 자동 실행, 업데이트 표시 및 서버 업데이트 절차는 [배포 안내](deploy/README.md)를 참고하세요.
 
 관리자가 선택한 지역의 기상청 관측값과 재생 조건에 따라 영상을 재생하는 웹사이트입니다. 일반 Next.js·Node.js 서버로 실행하며 현재 컴퓨터, 테스트 서버, 라즈베리파이에서 같은 코드를 사용할 수 있습니다.
