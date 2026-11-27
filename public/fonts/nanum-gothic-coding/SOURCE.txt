@@ -1,0 +1,4 @@
+Nanum Gothic Coding by NAVER
+Source: https://github.com/google/fonts/tree/9cb22ac3b8e238d037c48f98ef521f818958e102/ofl/nanumgothiccoding
+Files: NanumGothicCoding-Regular.ttf, NanumGothicCoding-Bold.ttf
+License: SIL Open Font License 1.1 (see OFL.txt)
