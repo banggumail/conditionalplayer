@@ -1,4 +1,4 @@
-# 주영 웹 프로젝트
+# C/P [Conditional Player (조건부 재생기계)]
 
 GitHub 저장소: https://github.com/banggumail/conditionalplayer
 
