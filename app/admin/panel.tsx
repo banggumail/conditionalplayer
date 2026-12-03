@@ -18,6 +18,7 @@ import { useAdminScrollbar } from "./use-admin-scrollbar";
 import { mergeSettingsSection, sectionChanged, type SettingsSection } from "@/lib/settings-sections";
 import { useVideoUploads, type UploadJob } from "./use-video-uploads";
 import type { UploadSession } from "@/lib/upload-protocol";
+import EntryTextSettings from "./entry-text-settings";
 import FaviconSettings from "./favicon-settings";
 import { useFavicon } from "../use-favicon";
 import type { DayState } from "@/lib/day-protocol";
@@ -69,6 +70,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
 
   function change(update: Partial<SiteSettings>) {
     setDraft(current => ({ ...current, ...update }));
+    if ("entryTexts" in update) clearFeedback("text");
     if ("title" in update) clearFeedback("title");
     if ("video" in update || "daySchedule" in update) clearFeedback("video");
     if ("video" in update) clearFeedback("normalVideo");
@@ -224,7 +226,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
               <BrowserPreview settings={draft} weather={validWeather} onVideoError={() => setPreviewError(true)} onVideoReady={() => setPreviewError(false)} />
               {previewError && previewSource && <p className="admin-error" role="alert">영상을 불러올 수 없습니다. 업로드 상태와 영상 형식을 확인해주세요.</p>}
               <p className="preview-playback-status" role="status">재생 소스: {previewSource === "normal" ? "Normal" : previewSource === "day" ? "24/7" : "배경"}</p>
-              <p className="preview-caption">* 1920 × 1080 화면을 축소한 미리보기입니다. 현재 조건과 한국 시각을 반영합니다.</p>
+              <p className="preview-caption">* 1920 × 1080 화면을 축소한 미리보기입니다. 텍스트를 클릭해 진행하며, Refresh로 처음부터 확인하고 Sound On/Off로 소리를 켜거나 끌 수 있습니다.</p>
             </section>
             <form onSubmit={event => void save("title", event)} className="admin-card title-card" aria-labelledby="title-heading">
               <h2 id="title-heading">Title</h2>
@@ -318,6 +320,8 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                 {sectionActions("playback", "Conditions")}
               </form>
             </section>
+            <EntryTextSettings texts={draft.entryTexts} disabled={busy} onChange={entryTexts => change({ entryTexts })}
+              onSubmit={event => void save("text", event)} actions={sectionActions("text", "Text")} />
           </div>
           <aside className="admin-videos-column">
             <form onSubmit={event => void save("video", event)} className="admin-card" aria-labelledby="video-heading">

@@ -1,0 +1,11 @@
+Goorm Sans Code / 구름 산스 코드 by goorm Inc.
+Requested font: https://noonnu.cc/font_page/1445
+Official page: https://www.goorm.io/resources/fonts
+Official archive: https://statics.goorm.io/company/goorm-sans-all-1.0.0.zip
+Archive member: goorm sans code/Web/goorm-sans-code.woff2
+The font file is copied unmodified from the official archive.
+SHA256: dd9089927dff718e09f65154b08a7448c4d8b3d98ef371f211a7ed4050d2c30a
+License: SIL Open Font License 1.1, see OFL.md.
+License text reference: https://github.com/hyunbinseo/goorm-sans/blob/main/LICENSE.md
+Only the Regular (400) face is distributed; browsers synthesize bold when requested.
+Existing Courier New remains first in the interface stack for Latin characters.

@@ -1,18 +1,11 @@
 @font-face {
-  font-family: "Nanum Gothic Coding";
-  src: url("/fonts/nanum-gothic-coding/NanumGothicCoding-Regular.ttf") format("truetype");
+  font-family: "Goorm Sans Code";
+  src: url("/fonts/goorm-sans-code/goorm-sans-code.woff2") format("woff2");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
 }
-@font-face {
-  font-family: "Nanum Gothic Coding";
-  src: url("/fonts/nanum-gothic-coding/NanumGothicCoding-Bold.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
-:root { font-size: 14px; color-scheme: light; background: #fff; --font-interface: "Courier New", "Nanum Gothic Coding", "Apple SD Gothic Neo", "Malgun Gothic", monospace; }
+:root { font-size: 14px; color-scheme: light; background: #fff; --font-interface: "Courier New", "Goorm Sans Code", "Apple SD Gothic Neo", "Malgun Gothic", monospace; }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; min-height: 100%; }
 body { background: #fff; color: #171717; font-family: var(--font-interface); }
@@ -50,6 +43,42 @@ html:has(.screen), body:has(.screen) { overflow: hidden; }
   visibility: hidden;
 }
 .screen video[data-playing="true"] { display: block; visibility: visible; }
+.screen video { pointer-events: none; user-select: none; }
+.audience-entry {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: safe center;
+  background: inherit;
+  padding: 24px;
+  overflow: auto;
+}
+.audience-entry-text {
+  padding: 16px 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.audience-entry-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.audience-entry-text:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -63,6 +92,16 @@ html:has(.screen), body:has(.screen) { overflow: hidden; }
 }
 
 /* Administration */
+.entry-text-heading, .entry-text-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.entry-text-list { display: grid; gap: 12px; margin-top: 12px; }
+.entry-text-item { min-width: 0; margin: 0; padding: 10px; border: 1px solid #808080; }
+.entry-text-item legend { padding: 0 4px; font-size: 14px; }
+.entry-text-item textarea { width: 100%; height: 30px; min-height: 30px; resize: vertical; padding: 6px; font: inherit; font-size: 14px; }
+.admin-shell .entry-text-card button.admin-action-button,
+.admin-shell .entry-text-card button.video-delete-button { width: auto; min-height: 24px; padding: 2px 5px; font-size: 10px !important; flex: none; }
+.entry-text-options { flex-wrap: wrap; font-size: 12px; }
+.entry-text-options input { width: 64px; padding: 3px 5px; font-size: 14px; }
+
 html:has(.admin-shell) { background: var(--admin-page-background, #bbbebf); }
 html:has(.admin-shell)::-webkit-scrollbar { width: 18px; height: 18px; background: var(--admin-page-background, #bbbebf); }
 html:has(.admin-shell)::-webkit-scrollbar-track,
@@ -423,6 +462,10 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .account-settings form > button[type="submit"] { margin-top: 14px; }
 
 /* Chrome-style window around the page preview. */
+.browser-preview-container { min-width: 0; }
+.preview-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
+.admin-shell .preview-controls button { min-height: 24px; padding: 2px 8px; font-size: 11px !important; }
+.admin-shell .preview-controls button[aria-pressed="true"] { color: #008000; }
 .browser-preview-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; }
 .browser-preview { position: absolute; inset: 0 auto auto 0; display: flex; flex-direction: column; width: 1920px; height: 1080px; transform-origin: top left; overflow: hidden; border: 1px solid #8f939b; background: #dee1e6; color: #30343b; font-family: var(--font-interface); }
 .browser-tab-strip, .browser-toolbar { flex-shrink: 0; }
@@ -444,8 +487,32 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .browser-address svg { width: 12px; height: 12px; flex: none; color: #555e6a; }
 .browser-address span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-menu { font-size: 18px; width: 10px; line-height: 1; text-align: center; }
-.browser-page-preview { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; padding: 24px; overflow: hidden; }
-.browser-page-preview video { display: block; width: auto; height: auto; flex: none; max-width: none; max-height: none; object-fit: contain; }
+.browser-page-preview { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.browser-page-preview video { display: none; visibility: hidden; pointer-events: none; user-select: none; width: auto; height: auto; flex: none; max-width: none; max-height: none; object-fit: contain; }
+.browser-page-preview video[data-playing="true"] { display: block; visibility: visible; }
+.admin-shell .browser-page-preview .audience-entry-text,
+.admin-shell .browser-page-preview .audience-entry-text:hover:enabled {
+  display: block;
+  min-height: 0;
+  padding: 16px 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--entry-text-font-size) !important;
+  font-weight: 400 !important;
+  line-height: normal;
+}
+.admin-shell .browser-page-preview .audience-entry-surface,
+.admin-shell .browser-page-preview .audience-entry-surface:hover:enabled {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.admin-shell .browser-page-preview .audience-entry-text:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .browser-empty-video { display: block; width: 640px; max-width: 100%; aspect-ratio: 16 / 9; border: 1px solid #8b8b8b; background: #88888818; }
 
 

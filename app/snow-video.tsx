@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { type WeatherState } from "@/lib/seoul-weather.ts";
 import { playbackSource, settingsSchema, type SettingsSnapshot } from "@/lib/site-settings.ts";
 import { useFavicon } from "./use-favicon";
+import AudiencePlayback from "./audience-playback";
 import DayVideo from "./day-video";
 import NormalVideo from "./normal-video";
 import { usePlaybackWeather } from "./use-playback-weather";
@@ -59,7 +60,7 @@ export default function SnowVideo({ initialSnapshot, initialWeather }: {
   } as CSSProperties;
 
   return (
-    <main className="screen" style={theme} aria-label="날씨에 따라 재생되는 영상" data-playback-source={source ?? "background"}>
+    <main className="screen" style={theme} aria-label="날씨에 따라 재생되는 영상" data-playback-source={source ?? "background"} onContextMenu={event => event.preventDefault()}>
       <header className="sr-only" aria-live="polite">
         <p className="address">{settings.location.name}</p>
         <p className="temperature">현재 기온 {typeof conditions?.temperatureC === "number"
@@ -69,9 +70,11 @@ export default function SnowVideo({ initialSnapshot, initialWeather }: {
           timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
         }).format(new Date(conditions.observedAt))} 관측</p>}
       </header>
+      <AudiencePlayback texts={settings.entryTexts}>
       {source === "normal" ? settings.video && <NormalVideo key={settings.video.url} src={settings.video.url}
         label="선택된 Normal 영상" onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />
         : source === "day" && <DayVideo schedule={settings.daySchedule} enabled onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />}
+      </AudiencePlayback>
       <p className="sr-only" role="status" aria-live="polite">{message}</p>
       <footer className="sr-only">날씨 자료: <a href="https://www.data.go.kr/data/15084084/openapi.do">기상청 초단기실황</a>.
         주소 주변 지역의 대표 관측값입니다.</footer>

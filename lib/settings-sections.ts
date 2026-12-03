@@ -1,9 +1,10 @@
 import type { SiteSettings } from "./site-settings.ts";
 
-export type SettingsSection = "title" | "video" | "normalVideo" | "background" | "noise" | "favicon" | "location" | "playback";
+export type SettingsSection = "title" | "text" | "video" | "normalVideo" | "background" | "noise" | "favicon" | "location" | "playback";
 
 export function sectionValues(settings: SiteSettings, section: SettingsSection) {
   switch (section) {
+    case "text": return { entryTexts: settings.entryTexts };
     case "title": return { title: settings.title };
     case "video": return { video: settings.video, daySchedule: settings.daySchedule };
     case "normalVideo": return { video: settings.video };

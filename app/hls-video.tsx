@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import type Hls from "hls.js";
+import { useVideoPlayback } from "./audience-playback";
 
 export default function HlsVideo({ src, enabled, getPosition, loop = false, label, onReady, onError }: {
   src: string; enabled: boolean; getPosition?: () => number; loop?: boolean; label: string;
   onReady?: () => void; onError?: () => void;
 }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  const { video: ref, session } = useVideoPlayback();
   const [playingSource, setPlayingSource] = useState<string | null>(null);
   const callbacks = useRef({ getPosition, onReady, onError });
   useEffect(() => { callbacks.current = { getPosition, onReady, onError }; }, [getPosition, onReady, onError]);
@@ -23,14 +24,14 @@ export default function HlsVideo({ src, enabled, getPosition, loop = false, labe
       if (Math.abs(video.currentTime - position) > 1) video.currentTime = position;
     };
     const play = async () => {
-      if (disposed || document.hidden || !video.readyState) return;
+      if (disposed || document.hidden || (session && !session.allowed.current)) return;
       seek();
-      try { await video.play(); } catch { /* Pointer input retries browser-blocked autoplay. */ }
+      try { await video.play(); } catch (error) { if (!disposed) session?.blocked(error); }
     };
     const ready = () => { callbacks.current.onReady?.(); seek(); void play(); };
     const failed = () => { setPlayingSource(null); callbacks.current.onError?.(); };
     const played = () => { if (!disposed) { networkRetries = 0; setPlayingSource(src); } };
-    const paused = () => { if (!disposed) setPlayingSource(null); };
+    const paused = () => { if (!disposed) { setPlayingSource(null); void play(); } };
     const stalled = () => { if (!disposed) seek(); };
     const ended = () => {
       if (!callbacks.current.getPosition) return;
@@ -41,6 +42,8 @@ export default function HlsVideo({ src, enabled, getPosition, loop = false, labe
       if (document.hidden) { video.pause(); hls?.stopLoad(); }
       else { hls?.startLoad(target()); void play(); }
     };
+    video.loop = loop;
+    if (session) session.start.current = play;
     video.addEventListener("loadedmetadata", ready);
     video.addEventListener("canplay", ready);
     video.addEventListener("playing", played);
@@ -74,6 +77,7 @@ export default function HlsVideo({ src, enabled, getPosition, loop = false, labe
 
     return () => {
       disposed = true; clearInterval(syncTimer); clearTimeout(retryTimer);
+      if (session?.start.current === play) session.start.current = null;
       video.removeEventListener("loadedmetadata", ready); video.removeEventListener("canplay", ready);
       video.removeEventListener("playing", played); video.removeEventListener("pause", paused);
       video.removeEventListener("ended", ended); video.removeEventListener("error", failed);
@@ -82,8 +86,9 @@ export default function HlsVideo({ src, enabled, getPosition, loop = false, labe
       window.removeEventListener("pointerdown", play); window.removeEventListener("online", visibility);
       video.pause(); hls?.destroy(); video.removeAttribute("src"); video.load();
     };
-  }, [src, enabled]);
+  }, [src, enabled, loop, ref, session]);
 
-  return <video ref={ref} muted loop={loop} playsInline preload="metadata" controls={false} disablePictureInPicture disableRemotePlayback
+  if (session) return null;
+  return <video ref={ref} muted loop={loop} playsInline preload="metadata" controls={false} tabIndex={-1} disablePictureInPicture disableRemotePlayback
     data-playing={enabled && playingSource === src} aria-label={label} />;
 }

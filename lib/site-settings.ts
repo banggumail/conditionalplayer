@@ -20,7 +20,18 @@ export const videoSchema = z.object({
   mime: z.enum(["video/mp4", "video/webm"]),
   uploadedAt: z.string().datetime().optional(),
 }).strict();
+export const entryTextSchema = z.object({
+  content: z.string().trim().min(1, "텍스트 내용을 입력해주세요.").max(1000, "텍스트는 1,000자 이하로 입력해주세요."),
+  fontSize: z.number().int().min(12, "폰트 크기는 12px 이상으로 설정해주세요.").max(240, "폰트 크기는 240px 이하로 설정해주세요."),
+}).strict();
+export type EntryText = z.infer<typeof entryTextSchema>;
+export const DEFAULT_ENTRY_TEXTS: EntryText[] = [
+  { content: "text 1", fontSize: 18 },
+  { content: "text 2", fontSize: 18 },
+];
+
 export const settingsSchema = z.object({
+  entryTexts: z.array(entryTextSchema).default(() => structuredClone(DEFAULT_ENTRY_TEXTS)),
   title: z.string().trim().min(1, "탭 제목을 입력해주세요.").max(100, "탭 제목은 100자 이하로 입력해주세요.").default(DEFAULT_SITE_TITLE),
   backgroundColor: z.string().regex(/^#[0-9a-f]{6}$/i, "배경색은 #RRGGBB 형식으로 입력해주세요."),
   noiseOpacity: z.number().int().min(0).max(100).default(18),
@@ -54,6 +65,7 @@ export type SettingsSnapshot = { settings: SiteSettings; version: number; update
 
 export const DEFAULT_SETTINGS: SiteSettings = {
   title: DEFAULT_SITE_TITLE,
+  entryTexts: structuredClone(DEFAULT_ENTRY_TEXTS),
   backgroundColor: "#ffffff",
   noiseOpacity: 18,
   favicon: null,
