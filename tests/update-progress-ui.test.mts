@@ -1,0 +1,74 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { resolve, join } from "node:path";
+import { JSDOM } from "jsdom";
+import { transpileModule, JsxEmit, ModuleKind, ScriptTarget } from "typescript";
+import { act, createElement } from "react";
+import type { UpdateJob } from "../lib/update-progress.ts";
+
+test("the update dialog displays stage percentages, retains them offline, and resets on retry", async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: "http://localhost", pretendToBeVisual: true });
+  let poll: () => Promise<void> = async () => {}, offline = false;
+  let job: UpdateJob | null = null;
+  const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, localStorage: dom.window.localStorage,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    setInterval: (callback: () => Promise<void>) => { poll = callback; return 1; }, clearInterval: () => {},
+    fetch: async (_url: string, options?: { method?: string }) => {
+      if (offline) throw new Error("disconnected");
+      if (options?.method === "POST") {
+        job = { id: "test-job", phase: "queued", progress: 0, message: "Queued", updatedAt: Date.now() };
+        return Response.json({ job }, { status: 202 });
+      }
+      return Response.json({ status: "available", commit: "a".repeat(40), automatic: { enabled: true, reason: null }, job });
+    },
+  };
+  const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  await mkdir("work", { recursive: true });
+  const directory = await mkdtemp(resolve("work/update-progress-ui-"));
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(dom.window.document.getElementById("root")!);
+  try {
+    const source = (await readFile("app/admin/version-status.tsx", "utf8"))
+      .replace('"@/lib/update-progress"', JSON.stringify(pathToFileURL(resolve("lib/update-progress.ts")).href));
+    const output = transpileModule(source, { fileName: "version-status.tsx", compilerOptions: {
+      jsx: JsxEmit.ReactJSX, module: ModuleKind.ESNext, target: ScriptTarget.ES2022,
+    } }).outputText;
+    await writeFile(join(directory, "status.mjs"), output);
+    const { default: VersionStatus } = await import(pathToFileURL(join(directory, "status.mjs")).href);
+    await act(async () => root.render(createElement(VersionStatus)));
+    await act(async () => dom.window.document.querySelector<HTMLButtonElement>(".app-update")!.click());
+    const install = () => [...dom.window.document.querySelectorAll<HTMLButtonElement>("dialog button")].find(button => button.textContent === "Update")!;
+    await act(async () => install().click());
+    const bar = () => dom.window.document.querySelector<HTMLProgressElement>("dialog progress")!;
+    assert.equal(bar().value, 0);
+    assert.equal(bar().max, 100);
+    for (const [phase, progress] of [["installing", 25], ["building", 65], ["restarting", 95]] as const) {
+      job = { id: "test-job", phase, progress, message: phase, updatedAt: Date.now() };
+      await act(async () => poll());
+      assert.equal(bar().value, progress);
+      assert.ok(dom.window.document.querySelector(".update-progress-label")!.textContent!.includes(`${progress}%`));
+    }
+    offline = true;
+    await act(async () => poll());
+    assert.equal(bar().value, 95, "Disconnection must not invent progress or reset the last milestone");
+    offline = false;
+    job = { id: "test-job", phase: "failed", progress: 95, message: "Restored previous version", updatedAt: Date.now() };
+    await act(async () => poll());
+    assert.equal(bar().value, 95);
+    assert.ok(dom.window.document.querySelector('[role="alert"]')!.textContent!.includes("Restored previous version"));
+    await act(async () => install().click());
+    assert.equal(bar().value, 0, "A new attempt starts at zero");
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close(); await rm(directory, { recursive: true, force: true });
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});

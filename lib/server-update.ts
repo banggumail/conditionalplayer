@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { UPDATE_PHASE_PROGRESS, updateProgress, type UpdateJob, type UpdatePhase } from "./update-progress.ts";
+export type { UpdateJob } from "./update-progress.ts";
 
-export type UpdateJob = { id: string; phase: "queued" | "preparing" | "installing" | "building" | "restarting" | "completed" | "failed"; message: string; updatedAt: number };
 export const updateInProgress = (job: UpdateJob | null) => !!job && !["completed", "failed"].includes(job.phase);
 export const updateDirectory = () => join(resolve(process.env.DATA_DIR || "data"), "updates");
 
@@ -21,6 +22,15 @@ export function readUpdateFile<T>(name: string): T | null {
 
 export const readUpdateJob = () => readUpdateFile<UpdateJob>("status.json");
 
+export function reportUpdate(id: string, phase: UpdatePhase, message: string, progress?: number): UpdateJob {
+  const previous = readUpdateJob();
+  const value = phase === "failed" && previous?.id === id ? updateProgress(previous) : progress ?? UPDATE_PHASE_PROGRESS[phase];
+  const job: UpdateJob = { id, phase, message, updatedAt: Date.now(), progress: value };
+  job.progress = updateProgress(job);
+  writeUpdateFile("status.json", job);
+  return job;
+}
+
 export function updateSupport() {
   const heartbeat = readUpdateFile<{ token: string; at: number }>("supervisor.json");
   const enabled = process.env.AUTO_UPDATE_ENABLED !== "0" && !!process.env.APP_UPDATE_SUPERVISOR &&
@@ -31,7 +41,7 @@ export function updateSupport() {
 export function queueServerUpdate(baseCommit: string) {
   if (!updateSupport().enabled) throw new Error("UPDATE_DISABLED");
   if (updateInProgress(readUpdateJob())) throw new Error("UPDATE_BUSY");
-  const job: UpdateJob = { id: randomUUID(), phase: "queued", message: "업데이트를 준비하고 있습니다.", updatedAt: Date.now() };
+  const job: UpdateJob = { id: randomUUID(), phase: "queued", progress: 0, message: "업데이트를 준비하고 있습니다.", updatedAt: Date.now() };
   mkdirSync(updateDirectory(), { recursive: true, mode: 0o700 });
   try {
     writeFileSync(join(updateDirectory(), "request.json"), JSON.stringify({ ...job, baseCommit, token: process.env.APP_UPDATE_SUPERVISOR }), { flag: "wx", mode: 0o600 });

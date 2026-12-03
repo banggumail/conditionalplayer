@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { setup, projectRoot } from './setup.mjs';
 import { closeDatabase } from '../lib/storage.ts';
-import { readUpdateFile, readUpdateJob, writeUpdateFile, updateDirectory, updateInProgress } from '../lib/server-update.ts';
+import { readUpdateFile, readUpdateJob, writeUpdateFile, updateDirectory, updateInProgress, reportUpdate } from '../lib/server-update.ts';
 import { commandRunner, performUpdate, recoverUpdate } from './update-engine.mjs';
+import { startUpdateStatusServer } from './update-status-server.mjs';
 
 const command = process.argv[2];
 if (!['dev', 'start'].includes(command)) throw new Error('Expected dev or start.');
@@ -17,9 +18,8 @@ const trial = process.env.APP_UPDATE_TRIAL === '1' && process.env.APP_MANAGED_ST
 const recovery = command === 'start' && !trial ? await recoverUpdate(projectRoot) : false;
 if (recovery) {
   const job = readUpdateJob();
-  if (job) writeUpdateFile('status.json', { ...job,
-    phase: recovery === 'completed' ? 'completed' : 'failed',
-    message: recovery === 'completed' ? '업데이트가 완료되었습니다.' : '중단된 업데이트를 이전 버전으로 복구했습니다.', updatedAt: Date.now() });
+  if (job) reportUpdate(job.id, recovery === 'completed' ? 'completed' : 'failed',
+    recovery === 'completed' ? '업데이트가 완료되었습니다.' : '중단된 업데이트를 이전 버전으로 복구했습니다.');
   if (recovery === true) process.exit(75);
 }
 setup(); closeDatabase();
@@ -28,10 +28,18 @@ const token = automatic ? randomUUID() : '';
 if (automatic) process.env.APP_UPDATE_SUPERVISOR = token;
 else delete process.env.APP_UPDATE_SUPERVISOR;
 const require = createRequire(import.meta.url);
-let next, worker, candidate, workerRestart, stopping = false, updating = false, polling = false, timer;
+let next, worker, candidate, workerRestart, statusServer, stopping = false, updating = false, polling = false, timer;
 process.once('exit', () => { next?.kill('SIGKILL'); worker?.kill('SIGKILL'); candidate?.kill('SIGTERM'); });
 const commands = new AbortController();
-function report(id, phase, message) { writeUpdateFile('status.json', { id, phase, message, updatedAt: Date.now() }); }
+function report(id, phase, message, progress) { reportUpdate(id, phase, message, progress); }
+async function closeStatusServer() {
+  const current = statusServer; statusServer = undefined;
+  if (current) await current.close();
+}
+async function showUpdateStatus(commit) {
+  await stopServices();
+  if (!statusServer) statusServer = await startUpdateStatusServer({ port: Number(process.env.PORT || '5173'), host: process.env.HOST || '0.0.0.0', commit });
+}
 
 function startWorker() {
   worker = spawn(process.execPath, ['scripts/hls-worker.mjs'], { stdio: 'inherit', env: process.env });
@@ -70,11 +78,11 @@ function startCandidate() {
 }
 async function shutdown(code = 0) {
   stopping = true; clearInterval(timer);
-  await stopServices(); process.exit(code);
+  await stopServices(); await closeStatusServer(); process.exit(code);
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   if (updating) {
-    stopping = true; commands.abort(); clearInterval(timer); void stopServices().then(() => process.exit(1));
+    stopping = true; commands.abort(); clearInterval(timer); void stopServices().then(closeStatusServer).then(() => process.exit(1));
   } else void shutdown();
 });
 
@@ -114,14 +122,15 @@ async function poll() {
     const run = commandRunner(projectRoot, bytes => appendFileSync(log, bytes, { mode: 0o600 }), commands.signal);
     const result = await performUpdate({ root: projectRoot, dataDir: process.env.DATA_DIR || 'data',
       repository: process.env.GITHUB_REPOSITORY || 'banggumail/conditionalplayer', branch: process.env.GITHUB_BRANCH || 'main',
-      baseCommit: request.baseCommit, run, stop: stopServices, start: startCandidate, healthy,
-      report: (phase, message) => report(request.id, phase, message) });
+      baseCommit: request.baseCommit, run, stop: () => showUpdateStatus(request.baseCommit),
+      start: async () => { await closeStatusServer(); startCandidate(); }, healthy,
+      report: (phase, message, progress) => report(request.id, phase, message, progress) });
     if (result.error) appendFileSync(log, `\n${result.error.message}\n`, { mode: 0o600 });
-    if (result.restart) { await stopServices(); process.exit(75); }
+    if (result.restart) { await stopServices(); await closeStatusServer(); process.exit(75); }
     updating = false;
   } catch (error) {
     console.error('Automatic update failed:', error.message);
-    if (updating) { await stopServices(); process.exit(1); }
+    if (updating) { await stopServices(); await closeStatusServer(); process.exit(1); }
   } finally { polling = false; }
 }
 

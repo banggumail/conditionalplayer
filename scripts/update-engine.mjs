@@ -84,6 +84,7 @@ export async function performUpdate({ root, dataDir, repository, branch, baseCom
     const persistent = [dataDir, process.env.UPLOAD_DIR || 'uploads'].map(path => relative(root, resolve(root, path)).replaceAll('\\', '/')).filter(path => !path.startsWith('../'));
     if (files.split('\0').filter(Boolean).some(name => protectedPath(name) || persistent.some(path => !path || name === path || name.startsWith(`${path}/`)))) throw new Error('Update contains persistent data paths');
     if (!existsSync(join(root, '.next', 'BUILD_ID')) || !existsSync(join(root, 'node_modules'))) throw new Error('Existing production build is required');
+    report('backing-up', '현재 버전과 설정을 백업하고 있습니다.');
     await stop(); stopped = true;
     const backup = join(root, '.update-backup', 'current');
     mkdirSync(backup, { recursive: true, mode: 0o700 });
@@ -100,6 +101,7 @@ export async function performUpdate({ root, dataDir, repository, branch, baseCom
       }
       finally { db.close(); }
     }
+    report('backing-up', '현재 버전의 백업을 마무리하고 있습니다.', 20);
     for (const name of ['.next', 'node_modules']) renameSync(join(root, name), join(backup, name));
     await run('git', ['merge', '--ff-only', target]);
     report('installing', '필요한 파일을 설치하고 있습니다.');

@@ -373,6 +373,9 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .admin-shell button.app-update { padding: 0 4px; min-height: 0; border: 0; background: #47ff66; color: blue; font-size: 9px !important; }
 .update-dialog { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); margin: 0; padding: 12px; width: 360px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
 .update-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.update-progress { margin: 12px 0; }
+.update-progress-label { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 12px; }
+.update-progress progress { display: block; width: 100%; height: 16px; accent-color: #000080; }
 .update-dialog p { margin: 10px 0; font-size: 12px; line-height: 1.6; }
 .account-settings > form { margin-top: 12px; }
 .account-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
