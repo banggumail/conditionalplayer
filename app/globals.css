@@ -1,11 +1,68 @@
 @font-face {
-  font-family: "Goorm Sans Code";
-  src: url("/fonts/goorm-sans-code/goorm-sans-code.woff2") format("woff2");
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Regular.latin.woff2") format("woff2");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
+  unicode-range: U+0000-2FFF,U+A000-ABFF,U+D800-FFFF;
 }
-:root { font-size: 14px; color-scheme: light; background: #fff; --font-interface: "Courier New", "Goorm Sans Code", "Apple SD Gothic Neo", "Malgun Gothic", monospace; }
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Regular.hangul.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+1100-11FF,U+3000-318F,U+A960-A97F,U+AC00-D7A3,U+FF00-FFEF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Medium.latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0000-2FFF,U+A000-ABFF,U+D800-FFFF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Medium.hangul.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+1100-11FF,U+3000-318F,U+A960-A97F,U+AC00-D7A3,U+FF00-FFEF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-SemiBold.latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0000-2FFF,U+A000-ABFF,U+D800-FFFF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-SemiBold.hangul.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+1100-11FF,U+3000-318F,U+A960-A97F,U+AC00-D7A3,U+FF00-FFEF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Bold.latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0000-2FFF,U+A000-ABFF,U+D800-FFFF;
+}
+@font-face {
+  font-family: "Presevka";
+  src: url("/fonts/presevka/Presevka-Bold.hangul.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+1100-11FF,U+3000-318F,U+A960-A97F,U+AC00-D7A3,U+FF00-FFEF;
+}
+:root { font-size: 14px; color-scheme: light; background: #fff; --font-interface: "Presevka", "Apple SD Gothic Neo", "Malgun Gothic", monospace; }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; min-height: 100%; }
 body { background: #fff; color: #171717; font-family: var(--font-interface); }
@@ -42,8 +99,14 @@ html:has(.screen), body:has(.screen) { overflow: hidden; }
   object-fit: contain;
   visibility: hidden;
 }
-.screen video[data-playing="true"] { display: block; visibility: visible; }
+.screen video:is([data-playing="true"], [data-held="true"]) { display: block; visibility: visible; }
 .screen video { pointer-events: none; user-select: none; }
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  .screen video {
+    max-width: 100%;
+    max-height: 100%;
+  }
+}
 .audience-entry {
   position: absolute;
   inset: 0;
@@ -403,6 +466,8 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .video-library-choice { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
 .admin-shell .video-library-choice input[type="checkbox"] { appearance: none; flex: none; width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; cursor: pointer; }
 .admin-shell .video-library-choice input[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 6 3 3 5-6' fill='none' stroke='%23000000' stroke-width='2'/%3E%3C/svg%3E"); background-size: 100% 100%; }
+.video-loop-control { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; white-space: nowrap; }
+.video-loop-control input { margin: 0; }
 .video-library-details { display: block; min-width: 0; }
 .video-library-details > video { display: none; }
 .admin-shell .video-library-row button { flex: none; min-height: 24px; padding: 2px 5px; font-size: 10px !important; }
@@ -492,7 +557,7 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .browser-menu { font-size: 18px; width: 10px; line-height: 1; text-align: center; }
 .browser-page-preview { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
 .browser-page-preview video { display: none; visibility: hidden; pointer-events: none; user-select: none; width: auto; height: auto; flex: none; max-width: none; max-height: none; object-fit: contain; }
-.browser-page-preview video[data-playing="true"] { display: block; visibility: visible; }
+.browser-page-preview video:is([data-playing="true"], [data-held="true"]) { display: block; visibility: visible; }
 .admin-shell .browser-page-preview .audience-entry-text,
 .admin-shell .browser-page-preview .audience-entry-text:hover:enabled {
   display: block;

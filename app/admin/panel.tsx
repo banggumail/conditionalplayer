@@ -72,8 +72,8 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
     setDraft(current => ({ ...current, ...update }));
     if ("entryTexts" in update) clearFeedback("text");
     if ("title" in update) clearFeedback("title");
-    if ("video" in update || "daySchedule" in update) clearFeedback("video");
-    if ("video" in update) clearFeedback("normalVideo");
+    if ("video" in update || "daySchedule" in update || "normalVideoLoops" in update) clearFeedback("video");
+    if ("video" in update || "normalVideoLoops" in update) clearFeedback("normalVideo");
     if ("backgroundColor" in update) clearFeedback("background");
     if ("favicon" in update) clearFeedback("favicon");
     if ("rules" in update || "matchMode" in update || "playbackSources" in update || "conditionSource" in update || "weatherEnabled" in update) clearFeedback("playback");
@@ -117,8 +117,12 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
       if (!response.ok) throw new Error(body.error || "영상을 삭제하지 못했습니다.");
       setVideos(body.videos); setSaved(body.snapshot);
       uploads.forgetVideo(video.url);
-      setDraft(current => current.video?.url === video.url || (current.video?.url === saved.settings.video?.url && !body.snapshot.settings.video)
-        ? { ...current, video: null } : current);
+      setDraft(current => {
+        const normalVideoLoops = { ...current.normalVideoLoops };
+        delete normalVideoLoops[video.url];
+        const removed = current.video?.url === video.url || (current.video?.url === saved.settings.video?.url && !body.snapshot.settings.video);
+        return { ...current, normalVideoLoops, video: removed ? null : current.video };
+      });
       setPreviewError(false);
       setNotices(current => ({ ...current, normalVideo: "영상 파일과 목록에서 삭제했습니다." }));
       setDeleteTarget(null);
@@ -344,6 +348,11 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                           <span className="video-metadata">{`${transferSize(status!.loaded)} / ${transferSize(status!.total)}`}</span>
                         </span>}
                       </label>
+                      {video && <label className="video-loop-control">
+                        <input type="checkbox" aria-label={`Loop ${name}`} checked={draft.normalVideoLoops[video.url] ?? true} disabled={busy}
+                          onChange={event => change({ normalVideoLoops: { ...draft.normalVideoLoops, [video.url]: event.target.checked } })} />
+                        Loop
+                      </label>}
                       {video ? <button type="button" className="video-delete-button" aria-label={`Delete ${name}`} disabled={busy || !/^\/(?:api\/media|videos)\//.test(video.url)}
                         onClick={() => setDeleteTarget(video)}>{deletingVideo === video.url ? "Deleting…" : "Delete"}</button>
                         : <div className="upload-row-actions">
@@ -370,6 +379,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                 </li>
               </ul>
               {uploads.cleanupWarning && <p className="upload-file-error" role="status">{uploads.cleanupWarning}</p>}
+              <p className="admin-help">Loop를 해제하면 한 번 재생 후 마지막 장면을 유지합니다. 새로고침하면 다시 재생됩니다.</p>
               {sectionActions("normalVideo", "Normal")}
               </section>
               <section className="video-source-section" aria-labelledby="day-videos-heading">

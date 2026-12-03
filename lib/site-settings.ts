@@ -37,6 +37,7 @@ export const settingsSchema = z.object({
   noiseOpacity: z.number().int().min(0).max(100).default(18),
   favicon: faviconSchema.nullable().default(null),
   video: videoSchema.nullable(),
+  normalVideoLoops: z.record(videoSchema.shape.url, z.boolean()).default({}),
   // Retained for reading older saved settings; routing is now controlled by conditions.
   playbackMode: z.enum(["normal", "day"]).default("normal"),
   daySchedule: z.array(z.string().uuid().nullable()).length(24).default(() => Array(24).fill(null)),
@@ -68,6 +69,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   entryTexts: structuredClone(DEFAULT_ENTRY_TEXTS),
   backgroundColor: "#ffffff",
   noiseOpacity: 18,
+  normalVideoLoops: {},
   favicon: null,
   video: { url: "/videos/sample-720p.mp4", name: "sample-720p.mp4", size: 641502, mime: "video/mp4" },
   playbackMode: "normal",

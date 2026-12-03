@@ -1,0 +1,18 @@
+Presevka 0.9.0 by Kwanho Lee and upstream font authors.
+Requested font: https://noonnu.cc/font_page/1962
+Official repository: https://github.com/oqoz/presevka
+Release: https://github.com/oqoz/presevka/releases/tag/v0.9.0
+Official webfont stylesheet: https://oqoz.github.io/presevka/presevka.css
+Font origin: https://oqoz.github.io/presevka/fonts/
+Copied the author's Latin and Hangul WOFF2 subsets unmodified for weights 400, 500, 600, and 700.
+The shared interface stack uses Presevka first for both Korean and English.
+License: SIL Open Font License 1.1. See OFL.txt and THIRD_PARTY.md.
+SHA256 checksums of the bundled files:
+17cbf18850616edb88fb6a719e32a06cf072f337fdd74fa761e488348f763a48  Presevka-Bold.hangul.woff2
+1bdff24c45bc236644e8bd96ef57db2e4ba5cd4a024594416162d309459e4eb7  Presevka-Bold.latin.woff2
+7480e1c9f4a670438d1d2bd27e43e8c6699afdd49a44c93b5d25445ec1cde64f  Presevka-Medium.hangul.woff2
+f41783d7ebe16b9c155ed22845ba81cdb55856d4ff627c3791cd62c8599846e3  Presevka-Medium.latin.woff2
+09d36e0c959d84b890623ca107f0bc855b835c96d0d813d92ad57d111690c466  Presevka-Regular.hangul.woff2
+9805f15f540021a82891b2db07cba2eefe7b2232c3155e619cfe8894e5fdd396  Presevka-Regular.latin.woff2
+6887ad215624a7d0699031bb13a0ce5b00ee40d2b2cdd60800b635243dc9bb50  Presevka-SemiBold.hangul.woff2
+1d4b1ad050d4b0a8b832032417ef667439829d26aa915a06ce80bd537a44d480  Presevka-SemiBold.latin.woff2

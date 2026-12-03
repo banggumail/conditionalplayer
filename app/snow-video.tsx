@@ -71,7 +71,7 @@ export default function SnowVideo({ initialSnapshot, initialWeather }: {
         }).format(new Date(conditions.observedAt))} 관측</p>}
       </header>
       <AudiencePlayback texts={settings.entryTexts}>
-      {source === "normal" ? settings.video && <NormalVideo key={settings.video.url} src={settings.video.url}
+      {source === "normal" ? settings.video && <NormalVideo key={settings.video.url} src={settings.video.url} loop={settings.normalVideoLoops[settings.video.url] ?? true}
         label="선택된 Normal 영상" onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />
         : source === "day" && <DayVideo schedule={settings.daySchedule} enabled onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />}
       </AudiencePlayback>

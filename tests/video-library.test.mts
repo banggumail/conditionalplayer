@@ -98,3 +98,20 @@ test("an upload with a missing file can still be removed from the database", asy
   const snapshot = await getSiteSettings(); deleteLibraryVideo(video.url, snapshot.version, snapshot);
   assert.equal(findVideo(filename(video.url)), null);
 });
+
+test("per-video Loop flags persist and deleting a video removes only its own flag", async () => {
+  const first = await saveVideo(bytes, "once.mp4", "video/mp4");
+  const second = await saveVideo(bytes, "repeat.mp4", "video/mp4");
+  const initial = await getSiteSettings();
+  const settings = { ...initial.settings, video: first, normalVideoLoops: { [first.url]: false, [second.url]: true } };
+  const saved = (await saveSiteSettings(settings, initial.version))!;
+  closeDatabase();
+  assert.deepEqual((await getSiteSettings()).settings.normalVideoLoops, settings.normalVideoLoops);
+  const deleted = deleteLibraryVideo(second.url, saved.version, saved);
+  assert.deepEqual(deleted.settings.video, first);
+  assert.deepEqual(deleted.settings.normalVideoLoops, { [first.url]: false });
+  assert.equal(deleted.version, saved.version + 1);
+  const removed = deleteLibraryVideo(first.url, deleted.version, deleted);
+  assert.equal(removed.settings.video, null);
+  assert.deepEqual(removed.settings.normalVideoLoops, {});
+});

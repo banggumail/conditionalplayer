@@ -6,8 +6,8 @@ export function sectionValues(settings: SiteSettings, section: SettingsSection) 
   switch (section) {
     case "text": return { entryTexts: settings.entryTexts };
     case "title": return { title: settings.title };
-    case "video": return { video: settings.video, daySchedule: settings.daySchedule };
-    case "normalVideo": return { video: settings.video };
+    case "video": return { video: settings.video, daySchedule: settings.daySchedule, normalVideoLoops: settings.normalVideoLoops };
+    case "normalVideo": return { video: settings.video, normalVideoLoops: settings.normalVideoLoops };
     case "background": return { backgroundColor: settings.backgroundColor };
     case "noise": return { noiseOpacity: settings.noiseOpacity };
     case "favicon": return { favicon: settings.favicon };

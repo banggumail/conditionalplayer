@@ -73,9 +73,11 @@ export function deleteLibraryVideo(url: string, expectedVersion: number, snapsho
     if (file && !file.isFile()) throw new VideoLibraryError(400, "일반 영상 파일만 삭제할 수 있습니다.");
     if (local.uploaded ? !findVideo(local.filename) : !file) throw new VideoLibraryError(404, "이미 삭제되었거나 존재하지 않는 영상입니다.");
     const selected = snapshot.settings.video && localVideo(snapshot.settings.video.url)?.path === local.path;
+    const normalVideoLoops = Object.fromEntries(Object.entries(snapshot.settings.normalVideoLoops)
+      .filter(([videoUrl]) => localVideo(videoUrl)?.path !== local.path));
     let next = snapshot;
-    if (selected) {
-      const settings = { ...snapshot.settings, video: null };
+    if (selected || Object.keys(normalVideoLoops).length !== Object.keys(snapshot.settings.normalVideoLoops).length) {
+      const settings = { ...snapshot.settings, video: selected ? null : snapshot.settings.video, normalVideoLoops };
       const row = writeSettingsRow(JSON.stringify(settings), version)!;
       next = { settings, version: row.version, updatedAt: row.updated_at };
     }

@@ -7,6 +7,7 @@ const PlaybackContext = createContext<{
   video: RefObject<HTMLVideoElement | null>;
   allowed: RefObject<boolean>;
   start: RefObject<(() => void) | null>;
+  completedNormal: RefObject<Map<string, number>>;
   blocked: (error: unknown) => void;
 } | null>(null);
 
@@ -38,6 +39,7 @@ export default function AudiencePlayback({ texts, children, muted = false, muteB
   const allowed = useRef(texts.length === 0);
   const previousCount = useRef(texts.length);
   const start = useRef<(() => void) | null>(null);
+  const completedNormal = useRef(new Map<string, number>());
   const [playing, setPlaying] = useState(false);
   const [retry, setRetry] = useState(false);
   const blocked = useCallback((error: unknown) => {
@@ -48,7 +50,7 @@ export default function AudiencePlayback({ texts, children, muted = false, muteB
       setPlaying(false);
     }
   }, []);
-  const session = useMemo(() => ({ video, allowed, start, blocked }), [blocked]);
+  const session = useMemo(() => ({ video, allowed, start, blocked, completedNormal }), [blocked]);
 
   useEffect(() => {
     if (previousCount.current === texts.length) return;
@@ -73,11 +75,11 @@ export default function AudiencePlayback({ texts, children, muted = false, muteB
   return <PlaybackContext.Provider value={session}>
     <video ref={video} muted={muted || (muteBeforeInteraction && !texts.length && !playing)} playsInline preload="auto" controls={false} tabIndex={-1}
       controlsList="nodownload nofullscreen noremoteplayback noplaybackrate" disablePictureInPicture disableRemotePlayback
-      aria-label="관람 영상" data-playing="false"
+      aria-label="관람 영상" data-playing="false" data-held="false"
       onPlaying={event => { event.currentTarget.dataset.playing = "true"; }}
       onPause={event => { event.currentTarget.dataset.playing = "false"; }}
-      onEmptied={event => { event.currentTarget.dataset.playing = "false"; }}
-      onError={event => { event.currentTarget.dataset.playing = "false"; }}
+      onEmptied={event => { event.currentTarget.dataset.playing = "false"; event.currentTarget.dataset.held = "false"; }}
+      onError={event => { event.currentTarget.dataset.playing = "false"; event.currentTarget.dataset.held = "false"; }}
       onContextMenu={event => event.preventDefault()} />
     {children}
     {!playing && <AudienceEntry key={JSON.stringify(texts)} texts={texts} retry={retry} onStart={enter} />}

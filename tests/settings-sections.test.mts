@@ -92,3 +92,21 @@ test("noise and color save independently while preserving drafts in other sectio
   assert.equal(color.noiseOpacity, saved.noiseOpacity);
   assert.equal(color.backgroundColor, "#123456");
 });
+
+test("Normal Loop settings default to repeating, validate per-video flags, and save with Normal Apply", () => {
+  const legacy = { ...DEFAULT_SETTINGS } as Partial<typeof DEFAULT_SETTINGS>;
+  delete legacy.normalVideoLoops;
+  assert.deepEqual(settingsSchema.parse(legacy).normalVideoLoops, {});
+  const saved = structuredClone(DEFAULT_SETTINGS);
+  const normalVideoLoops = { "https://example.com/a.mp4": false, "https://example.com/b.mp4": true };
+  const draft = { ...saved, normalVideoLoops, title: "Unsaved", daySchedule: Array(24).fill("not-ready") };
+  const normal = mergeSettingsSection(saved, draft, "normalVideo");
+  assert.deepEqual(normal.normalVideoLoops, normalVideoLoops);
+  assert.equal(normal.title, saved.title);
+  assert.deepEqual(normal.daySchedule, saved.daySchedule);
+  assert.equal(settingsSchema.safeParse(normal).success, true);
+  assert.equal(sectionChanged(saved, draft, "normalVideo"), true);
+  assert.deepEqual(mergeSettingsSection(saved, draft, "title").normalVideoLoops, {});
+  assert.equal(settingsSchema.safeParse({ ...saved, normalVideoLoops: { "/api/media/../../bad": false } }).success, false);
+  assert.equal(settingsSchema.safeParse({ ...saved, normalVideoLoops: { "https://example.com/a.mp4": "false" } }).success, false);
+});

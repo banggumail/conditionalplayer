@@ -24,13 +24,17 @@ test("audience follows the configured text sequence, starts sound on the final c
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
   let plays = 0, withinClick = false, playedInClick = false, block = false;
   const media = dom.window.HTMLMediaElement.prototype;
+  const endedVideos = new WeakSet<object>();
+  Object.defineProperty(media, "ended", { configurable: true, get() { return endedVideos.has(this); } });
+  Object.defineProperty(media, "duration", { configurable: true, get: () => 120 });
   Object.defineProperty(media, "readyState", { configurable: true, get: () => 4 });
   media.canPlayType = () => "probably";
-  media.load = function () { this.dispatchEvent(new dom.window.Event("emptied")); };
+  media.load = function () { endedVideos.delete(this); this.currentTime = 0; this.dispatchEvent(new dom.window.Event("emptied")); };
   media.pause = function () { this.dispatchEvent(new dom.window.Event("pause")); };
   media.play = function () {
     plays++; playedInClick ||= withinClick;
     if (block) return Promise.reject(Object.assign(new Error("Sound blocked"), { name: "NotAllowedError" }));
+    if (endedVideos.has(this)) { this.currentTime = 0; endedVideos.delete(this); }
     this.dispatchEvent(new dom.window.Event("playing"));
     return Promise.resolve();
   };
@@ -155,6 +159,50 @@ test("audience follows the configured text sequence, starts sound on the final c
     block = false;
     await click();
     assert.equal(surface(), null);
+    // Normal Loop can change without resetting the playhead. Completion survives input and source remounts.
+    await act(async () => root.render(null));
+    const renderOnce = (loop: boolean, src = "/once.mp4") => root.render(createElement(Audience, { texts: [] }, createElement(Normal, { src, loop, label: "One shot" })));
+    await act(async () => renderOnce(true));
+    await click();
+    const once = dom.window.document.querySelector("video")!;
+    once.currentTime = 35;
+    await act(async () => renderOnce(false));
+    assert.equal(once.loop, false);
+    assert.equal(once.currentTime, 35, "Changing Loop must not reload the source");
+    const beforeEnd: number = plays;
+    await act(async () => {
+      once.currentTime = 120;
+      once.dispatchEvent(new dom.window.Event("pause"));
+      endedVideos.add(once);
+      once.dispatchEvent(new dom.window.Event("ended"));
+    });
+    assert.equal(once.dataset.held, "true");
+    assert.equal(once.currentTime, 120);
+    assert.equal(plays, beforeEnd, "The final pause must not trigger the resume handler");
+    await act(async () => {
+      dom.window.dispatchEvent(new dom.window.Event("pointerdown"));
+      dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " " }));
+      dom.window.dispatchEvent(new dom.window.Event("online"));
+      dom.window.document.dispatchEvent(new dom.window.Event("visibilitychange"));
+      once.dispatchEvent(new dom.window.Event("canplay"));
+    });
+    assert.equal(plays, beforeEnd, "Input, reconnection and visibility changes must not restart a completed video");
+    assert.equal(once.dataset.held, "true");
+    await act(async () => renderOnce(true));
+    assert.equal(plays, beforeEnd, "Enabling Loop after completion still requires a refresh to replay");
+    await act(async () => root.render(createElement(Audience, { texts: [] }, null)));
+    await act(async () => renderOnce(false));
+    await act(async () => once.dispatchEvent(new dom.window.Event("loadedmetadata")));
+    assert.equal(dom.window.document.querySelector("video"), once);
+    assert.equal(once.currentTime, 120, "Returning from another playback source restores the final frame");
+    assert.equal(once.dataset.held, "true");
+    assert.equal(plays, beforeEnd);
+    await act(async () => renderOnce(false, "/different.mp4"));
+    assert.ok(plays > beforeEnd, "A different selected video is allowed to play");
+    await act(async () => root.render(null));
+    const beforeReload: number = plays;
+    await act(async () => renderOnce(false));
+    assert.ok(plays > beforeReload, "A fresh page/session can play the one-shot video again");
     // New visits restart the entry; administrator previews remain muted and ungated.
     await act(async () => root.render(null));
     await act(async () => renderNormal("/new-visit.mp4"));
@@ -221,6 +269,20 @@ test("audience follows the configured text sequence, starts sound on the final c
     assert.equal(soundButton().textContent, "Sound On", "A rejected audible play request restores the muted state");
     assert.equal(dom.window.document.querySelector("video")!.muted, true);
     block = false;
+    previewSettings.normalVideoLoops = { [previewSettings.video!.url]: false };
+    await act(async () => renderPreview());
+    const previewOnce = dom.window.document.querySelector("video")!;
+    assert.equal(previewOnce.loop, false);
+    const beforePreviewEnd: number = plays;
+    await act(async () => {
+      previewOnce.currentTime = 120; endedVideos.add(previewOnce);
+      previewOnce.dispatchEvent(new dom.window.Event("pause"));
+      previewOnce.dispatchEvent(new dom.window.Event("ended"));
+    });
+    assert.equal(previewOnce.dataset.held, "true");
+    assert.equal(plays, beforePreviewEnd);
+    await act(async () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="Refresh preview"]')!.click());
+    assert.ok(plays > beforePreviewEnd, "Preview Refresh restarts one-shot playback");
   } finally {
     await act(async () => root.unmount());
     dom.window.close(); await rm(directory, { recursive: true, force: true });

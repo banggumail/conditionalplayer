@@ -77,7 +77,7 @@ export default function BrowserPreview({ settings, weather, onVideoError, onVide
     <div className="browser-page-preview" data-playback-source={source ?? "background"} style={{ backgroundColor: background, color: darkBackground ? "#f5f5f5" : "#171717" }}>
       <AudiencePlayback key={`${reloadKey}:${JSON.stringify(settings.entryTexts)}`} texts={settings.entryTexts} muted={muted} muteBeforeInteraction={false}>
       {source === "day" ? <DayPreview key={reloadKey} schedule={settings.daySchedule} onReady={onVideoReady} onError={onVideoError} />
-        : source === "normal" && settings.video ? <NormalVideo key={`${settings.video.url}-${reloadKey}`} src={settings.video.url}
+        : source === "normal" && settings.video ? <NormalVideo key={`${settings.video.url}-${reloadKey}`} src={settings.video.url} loop={settings.normalVideoLoops[settings.video.url] ?? true}
           onError={onVideoError} onReady={onVideoReady} label="선택된 Normal 영상 미리보기" />
         : <span className="browser-empty-video" aria-label={source === "normal" ? "Normal 영상을 선택해주세요." : "조건에 따라 배경을 표시합니다."} />}
       </AudiencePlayback>
