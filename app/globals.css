@@ -180,7 +180,7 @@ html:has(.screen), body:has(.screen) { overflow: hidden; }
 .admin-shell .entry-text-card button.admin-action-button,
 .admin-shell .entry-text-card button.video-delete-button { width: auto; min-height: 24px; padding: 2px 5px; font-size: 10px !important; flex: none; }
 .entry-text-options { flex-wrap: wrap; font-size: 12px; }
-.entry-text-options input { width: 64px; padding: 3px 5px; font-size: 14px; }
+.entry-text-options input { width: 56px; padding: 2px 5px; font-size: 14px; }
 
 html:has(.admin-shell) { background: var(--admin-page-background, #bbbebf); }
 html:has(.admin-shell)::-webkit-scrollbar { width: 18px; height: 18px; background: var(--admin-page-background, #bbbebf); }
@@ -449,15 +449,22 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .admin-shell button.app-update { padding: 0 4px; min-height: 0; border: 0; background: #47ff66; color: blue; font-size: 9px !important; }
 .update-dialog { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); margin: 0; padding: 12px; width: 360px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; text-align: left; }
 .update-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.update-dialog :is(h2, p, ul, li) { text-align: left; }
+.update-dialog #update-heading { text-align: center; }
+.update-dialog .section-save-buttons { justify-content: center; }
+.admin-shell .update-dialog button.update-cancel-button { color: tomato; }
+.admin-shell .update-dialog button.update-confirm-button { background: #47ff66; color: blue; }
 .update-progress { margin: 12px 0; }
 .update-progress-label { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 12px; }
 .update-progress progress { display: block; width: 100%; height: 16px; accent-color: #000080; }
 .update-dialog p { margin: 10px 0; font-size: 12px; line-height: 1.5; }
 .update-dialog .update-intro { font-size: 13px; font-weight: 700; }
-.update-summary { display: grid; gap: 6px; margin: 12px 0; padding: 10px 0; border-top: 1px solid #808080; border-bottom: 1px solid #fff; font-size: 12px; line-height: 1.5; word-break: keep-all; }
-.update-summary > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
-.update-summary dt { font-weight: 700; }
-.update-summary dd { margin: 0; }
+.update-dialog .update-wait-notice { color: tomato; }
+.update-dialog .update-notes { margin-top: -4px; font-size: 11px; }
+.update-notes a { color: blue; text-underline-offset: 2px; }
+.update-summary { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; word-break: keep-all; }
+.update-summary li { position: relative; padding-left: 12px; }
+.update-summary li::before { content: "*"; position: absolute; left: 0; }
 .account-settings > form { margin-top: 12px; }
 .account-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .account-input-row input { min-width: 0; }
@@ -561,7 +568,7 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .landing-weather-message { margin: 12px 0; padding: 12px; border: 1px dotted #808080; font-size: 12px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; }
 .landing-toggle { font-size: 12px; }
 .landing-font-size { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; }
-.landing-font-size input { width: 64px; padding: 3px 5px; }
+.landing-font-size input { width: 56px; padding: 2px 5px; }
 .audience-landing .audience-entry-text { font-size: 14px; line-height: 1.8; }
 .color-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: end; gap: 12px 8px; min-width: 0; }
 .color-card h2 { grid-column: 1 / -1; }
@@ -659,7 +666,7 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .safari-url { display: flex; justify-content: center; align-items: center; gap: 5px; flex: 1; min-width: 0; }
 .safari-url > svg { width: 12px; height: 12px; flex: none; }
 .safari-url > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.admin-shell button.safari-reload, .admin-shell button.safari-reload:hover:enabled { display: grid; place-items: center; width: 28px; height: 30px; min-height: 0; flex: none; padding: 3px; border: 0; background: transparent; box-shadow: none; color: #1c1c1e; }
+.admin-shell button.safari-reload, .admin-shell button.safari-reload:hover:enabled { display: grid; place-items: center; flex: none; border: 0; background: transparent; box-shadow: none; color: #1c1c1e; }
 .safari-reload svg { width: 18px; height: 18px; }
 .safari-navigation { display: flex; justify-content: space-between; align-items: center; height: 44px; color: #007aff; }
 .safari-navigation svg { width: 23px; height: 23px; }
@@ -698,3 +705,24 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
   word-break: keep-all;
   overflow-wrap: normal;
 }
+
+/* Use the video Upload control dimensions throughout the admin interface. */
+.admin-shell button:where(:not(.audience-entry-text, .audience-entry-surface)),
+.admin-shell button[class]:where(:not(.audience-entry-text, .audience-entry-surface)),
+.admin-shell .admin-secondary-link {
+  width: auto;
+  min-width: 50px;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  font-size: 10px !important;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.admin-shell .admin-title-input,
+.admin-shell select,
+.admin-shell .threshold-field,
+.admin-shell .hex-field input,
+.admin-shell .landing-font-size input,
+.admin-shell .entry-text-options input { height: 24px; }
+.admin-shell .threshold-field input { height: 20px; }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { weatherApiSchema, type WeatherApiStatus } from "@/lib/weather-api-schema";
+import PasswordDeleteButton from "./password-delete-button";
 
 export default function WeatherApiSettings({ initialStatus, onSaved }: { initialStatus: WeatherApiStatus; onSaved: () => void }) {
   const [status, setStatus] = useState(initialStatus);
@@ -27,6 +28,16 @@ export default function WeatherApiSettings({ initialStatus, onSaved }: { initial
     finally { setSaving(false); }
   }
 
+  async function remove(password: string) {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/admin/weather-api", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const body = await response.json() as WeatherApiStatus & { error?: string };
+      if (!response.ok) throw new Error(body.error || "API Key를 삭제하지 못했습니다.");
+      setStatus(body); setServiceKey(""); setNotice("API Key를 삭제했습니다."); onSaved();
+    } finally { setSaving(false); }
+  }
+
   return <section className="admin-card weather-api-settings" aria-labelledby="weather-api-heading">
     <div className="admin-section-heading weather-api-header">
       <h2 id="weather-api-heading">API Key</h2>
@@ -37,7 +48,11 @@ export default function WeatherApiSettings({ initialStatus, onSaved }: { initial
         <input className="admin-title-input" type="password" autoComplete="off" spellCheck={false} maxLength={2048} required disabled={saving}
           placeholder="새 API Key 입력" value={serviceKey} aria-describedby="weather-api-status weather-api-help" onChange={event => { setServiceKey(event.target.value); setError(""); setNotice(""); }} />
       </label>
-      <div className="section-save-buttons weather-api-actions"><button className="admin-save-button" type="submit" disabled={saving || !serviceKey.trim()} aria-label="Apply weather API key">{saving ? "Applying…" : "Apply"}</button></div>
+      <div className="section-save-buttons weather-api-actions">
+        <button className="admin-save-button" type="submit" disabled={saving || !serviceKey.trim()} aria-label="Apply weather API key">{saving ? "Applying…" : "Apply"}</button>
+        <PasswordDeleteButton title="Delete API Key" description="등록된 API Key를 삭제합니다." verify={false}
+          aria-label="Delete weather API key" disabled={saving || !status.configured} onDelete={remove} />
+      </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {notice && <p className="admin-notice" role="status">{notice}</p>}
       <div id="weather-api-help">

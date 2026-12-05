@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { precipitationLabels, type NormalPlaybackCondition, type PlaybackRule, type VideoAsset } from "@/lib/site-settings.ts";
+import PasswordDeleteButton from "./password-delete-button";
 
 export default function NormalPlaybackConditions({ conditions, videos, disabled, onChange }: {
   conditions: NormalPlaybackCondition[]; videos: VideoAsset[]; disabled: boolean;
@@ -17,8 +18,9 @@ export default function NormalPlaybackConditions({ conditions, videos, disabled,
       return <div className="normal-playback-condition" key={index}>
         <div className="normal-condition-heading">
           <strong>Condition {index + 1}</strong>
-          <button type="button" className="delete-condition" aria-label={`Delete condition ${index + 1}`} disabled={disabled || conditions.length <= 1}
-            onClick={() => { setTemperatures({}); onChange(conditions.filter((_, i) => i !== index)); }}>Delete</button>
+          <PasswordDeleteButton className="delete-condition" title="Delete condition" description={`Condition ${index + 1}을 삭제합니다.`}
+            aria-label={`Delete condition ${index + 1}`} disabled={disabled || conditions.length <= 1}
+            onDelete={() => { setTemperatures({}); onChange(conditions.filter((_, i) => i !== index)); }} />
         </div>
         <div className="normal-condition-controls">
           <div className="condition-row">

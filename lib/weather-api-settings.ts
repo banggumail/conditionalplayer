@@ -12,13 +12,14 @@ function encryptionKey() {
 
 export function getWeatherApiStatus(): WeatherApiStatus {
   const row = readKey();
-  return { configured: !!row || !!process.env.KMA_SERVICE_KEY?.trim(),
-    source: row ? "admin" : process.env.KMA_SERVICE_KEY?.trim() ? "environment" : null, updatedAt: row?.updated_at ?? null };
+  const configured = row ? !!row.ciphertext : !!process.env.KMA_SERVICE_KEY?.trim();
+  return { configured, source: configured ? row ? "admin" : "environment" : null, updatedAt: row?.updated_at ?? null };
 }
 
 export function getWeatherServiceKey(): string | null {
   const row = readKey();
   if (!row) return process.env.KMA_SERVICE_KEY?.trim() || null;
+  if (!row.ciphertext) return null;
   const [version, nonce, tag, body, extra] = row.ciphertext.split(".");
   if (version !== "v1" || !nonce || !tag || !body || extra !== undefined) throw new Error("INVALID_WEATHER_KEY");
   const iv = Buffer.from(nonce, "base64url"), authTag = Buffer.from(tag, "base64url");
@@ -36,5 +37,12 @@ export function saveWeatherServiceKey(serviceKey: string): WeatherApiStatus {
   const ciphertext = ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), encrypted.toString("base64url")].join(".");
   getDatabase().prepare(`INSERT INTO weather_api_settings(id,ciphertext,updated_at) VALUES('kma',?,?)
     ON CONFLICT(id) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at`).run(ciphertext, new Date().toISOString());
+  return getWeatherApiStatus();
+}
+
+export function deleteWeatherServiceKey(): WeatherApiStatus {
+  // Keep an empty override so an environment key cannot silently become active again.
+  getDatabase().prepare(`INSERT INTO weather_api_settings(id,ciphertext,updated_at) VALUES('kma','',?)
+    ON CONFLICT(id) DO UPDATE SET ciphertext='',updated_at=excluded.updated_at`).run(new Date().toISOString());
   return getWeatherApiStatus();
 }

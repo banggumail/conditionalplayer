@@ -181,8 +181,8 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
     finally { setDeletingVideo(null); }
   }
 
-  async function save(section: SettingsSection, event: React.SyntheticEvent, overrides: Partial<SiteSettings> = {}) {
-    event.preventDefault();
+  async function save(section: SettingsSection, event?: React.SyntheticEvent, overrides: Partial<SiteSettings> = {}) {
+    event?.preventDefault();
     if (busy) return;
     if (section === "playback" && draft.weatherEnabled) {
       const conditions = normalConditions(draft);
@@ -303,7 +303,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
 
             <div className="appearance-row">
               <FaviconSettings icon={draft.favicon} disabled={busy} onChange={favicon => change({ favicon })} onBusy={setFaviconBusy}
-                onDelete={event => save("favicon", event, { favicon: null })}
+                onDelete={() => save("favicon", undefined, { favicon: null })}
                 actions={<form onSubmit={event => void save("favicon", event)}>{sectionActions("favicon", "Favicon")}</form>} />
               <form className="admin-card color-card" aria-labelledby="background-heading" onSubmit={event => void save("colors", event)}>
                 <h2 id="background-heading">Color</h2>
@@ -330,8 +330,8 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                   <span>{draft.landingPageEnabled ? "On" : "Off"}</span>
                 </label>
               </div>
-              <label className="landing-font-size">폰트 크기
-                <input type="number" aria-label="Landing page 폰트 크기" min={8} max={240} step={1} required disabled={busy}
+              <label className="landing-font-size">Font size
+                <input type="number" aria-label="Landing page Font size" min={8} max={240} step={1} required disabled={busy}
                   value={draft.landingFontSize || ""} onChange={event => change({ landingFontSize: Number(event.target.value) })} /> px
               </label>
               <p className="landing-weather-message" aria-live="polite">{landingWeatherMessage(validWeather, weatherStatus === "loading")}</p>

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDatabase, getDatabase, readSettingsRow, writeSettingsRow } from "../lib/storage.ts";
-import { getWeatherApiStatus, getWeatherServiceKey, saveWeatherServiceKey } from "../lib/weather-api-settings.ts";
+import { deleteWeatherServiceKey, getWeatherApiStatus, getWeatherServiceKey, saveWeatherServiceKey } from "../lib/weather-api-settings.ts";
 import { weatherApiSchema } from "../lib/weather-api-schema.ts";
 import { getCurrentWeather } from "../lib/current-weather.ts";
 import { baseTime } from "../lib/seoul-weather.ts";
@@ -54,6 +54,30 @@ test("blank, oversized and malformed input cannot overwrite a saved key", () => 
     assert.throws(() => saveWeatherServiceKey(value));
   }
   assert.equal(getWeatherServiceKey(), "preserved-test-key");
+});
+
+test("deleting a key clears the stored secret and suppresses environment fallback across restarts", async () => {
+  process.env.KMA_SERVICE_KEY = "environment-key-to-disable";
+  saveWeatherServiceKey("admin-key-to-delete");
+  const status = deleteWeatherServiceKey();
+  assert.equal(status.configured, false);
+  assert.equal(status.source, null);
+  assert.equal(getDatabase().prepare("SELECT ciphertext FROM weather_api_settings WHERE id='kma'").get()!.ciphertext, "");
+  assert.equal(getWeatherServiceKey(), null);
+  closeDatabase();
+  assert.equal(getWeatherServiceKey(), null);
+  assert.equal(getWeatherApiStatus().configured, false);
+  await assert.rejects(getCurrentWeather(), /weather_not_configured/);
+  saveWeatherServiceKey("newly-registered-key");
+  assert.equal(getWeatherServiceKey(), "newly-registered-key");
+  assert.equal(getWeatherApiStatus().configured, true);
+});
+
+test("deleting an environment-only key disables its use without modifying the environment", () => {
+  process.env.KMA_SERVICE_KEY = "environment-only-key";
+  assert.equal(deleteWeatherServiceKey().configured, false);
+  assert.equal(process.env.KMA_SERVICE_KEY, "environment-only-key");
+  assert.equal(getWeatherServiceKey(), null);
 });
 
 test("tampered ciphertext is rejected without falling back to a different key", () => {

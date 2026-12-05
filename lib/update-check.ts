@@ -1,6 +1,8 @@
 export type UpdateStatus = {
   status: "available" | "current" | "unavailable";
   url?: string;
+  latestVersion?: string;
+  notesUrl?: string;
 };
 
 type UpdateOptions = { repository: string; branch: string; commit: string; token?: string };
@@ -24,9 +26,27 @@ export async function checkForUpdate(options: UpdateOptions, request: typeof fet
     if (!result || typeof result !== "object" || !("status" in result) || !("ahead_by" in result)) return { status: "unavailable" };
     const { status, ahead_by: ahead } = result;
     if (!["ahead", "behind", "identical", "diverged"].includes(String(status)) || typeof ahead !== "number" || !Number.isSafeInteger(ahead) || ahead < 0) return { status: "unavailable" };
-    return ahead > 0 && (status === "ahead" || status === "diverged")
-      ? { status: "available", url: `https://github.com/${repository}/compare/${comparison}` }
-      : { status: "current" };
+    if (!(ahead > 0 && (status === "ahead" || status === "diverged"))) return { status: "current" };
+    const update: UpdateStatus = {
+      status: "available", url: `https://github.com/${repository}/compare/${comparison}`,
+      notesUrl: `https://github.com/${repository}/blob/${encodeURIComponent(branch)}/CHANGELOG.md`,
+    };
+    try {
+      const manifest = await request(`https://api.github.com/repos/${repository}/contents/package.json?ref=${encodeURIComponent(branch)}`, {
+        headers: {
+          Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2026-03-10",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        cache: "no-store", signal: AbortSignal.timeout(5000), redirect: "error",
+      });
+      if (manifest.ok) {
+        const data: unknown = await manifest.json();
+        if (data && typeof data === "object" && "version" in data && typeof data.version === "string" && /^\d+\.\d+\.\d+$/.test(data.version)) {
+          update.latestVersion = data.version;
+        }
+      }
+    } catch { /* An unavailable version label must not hide a confirmed update. */ }
+    return update;
   } catch { return { status: "unavailable" }; }
 }
 

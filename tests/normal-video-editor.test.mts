@@ -16,6 +16,7 @@ test("Playback Condition maps each new condition to an uploaded video and saves 
   const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
     HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, IS_REACT_ACT_ENVIRONMENT: true,
     fetch: async (url: string, init: RequestInit) => {
+      if (url === "/api/admin/verify-password") return Response.json({ verified: true });
       assert.equal(url, "/api/admin/settings");
       const { settings } = JSON.parse(String(init.body)) as { settings: SiteSettings };
       requests.push(settings);
@@ -31,6 +32,7 @@ test("Playback Condition maps each new condition to an uploaded video and saves 
     } };
   const previous = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   await mkdir("work", { recursive: true });
   const directory = await mkdtemp(resolve("work/normal-editor-test-"));
   const { createRoot } = await import("react-dom/client");
@@ -52,7 +54,7 @@ test("Playback Condition maps each new condition to an uploaded video and saves 
       export function useVideoUploads() { return { jobs: [], uploading: false, pendingStopIds: [] }; }
       export function usePlaybackWeather() { return { weather: null, status: "error" }; }
     `);
-    for (const name of ["normal-playback-conditions", "panel"]) {
+    for (const name of ["password-delete-button", "normal-playback-conditions", "panel"]) {
       const source = await readFile(`app/admin/${name}.tsx`, "utf8");
       const { outputText } = transpileModule(source, { fileName: `${name}.tsx`, compilerOptions: {
         jsx: JsxEmit.ReactJSX, module: ModuleKind.ESNext, target: ScriptTarget.ES2022,
@@ -60,6 +62,7 @@ test("Playback Condition maps each new condition to an uploaded video and saves 
       await writeFile(join(directory, `${name}.mjs`), outputText.replace(/from "([^"]+)"/g, (match, specifier: string) => {
         if (specifier.startsWith("@/lib/")) return `from ${JSON.stringify(pathToFileURL(resolve(specifier.slice(2) + (specifier.endsWith(".ts") ? "" : ".ts"))).href)}`;
         if (specifier === "./normal-playback-conditions") return 'from "./normal-playback-conditions.mjs"';
+        if (specifier === "./password-delete-button") return 'from "./password-delete-button.mjs"';
         if (specifier.startsWith(".")) return 'from "./stub.mjs"';
         return match;
       }));
@@ -124,6 +127,12 @@ test("Playback Condition maps each new condition to an uploaded video and saves 
     assert.equal(requests.length, 2, "Empty temperatures must not silently reuse an old value");
     assert.match(dom.window.document.querySelector('[role="alert"]')!.textContent!, /기준 온도/);
     await act(async () => button("Delete condition 1").click());
+    const deletionPassword = dom.window.document.querySelector<HTMLInputElement>('dialog input[type="password"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(deletionPassword, "delete-password");
+      deletionPassword.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await act(async () => dom.window.document.querySelector("dialog form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
     await submit();
     assert.deepEqual(requests[2].normalPlaybackConditions, [{ rule: { type: "precipitation", value: "rain" }, video: second }]);
     await act(async () => input("Conditional").click());

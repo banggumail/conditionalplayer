@@ -7,23 +7,34 @@ import { updateProgress, type UpdateJob } from "@/lib/update-progress";
 type ServerStatus = UpdateStatus & { commit: string; automatic: { enabled: boolean; reason: string | null }; job: UpdateJob | null };
 const pendingKey = "conditionalplayer-update";
 const active = (job: UpdateJob | null | undefined) => !!job && !["completed", "failed"].includes(job.phase);
+const previewSteps: Pick<UpdateJob, "phase" | "message">[] = [
+  { phase: "queued", message: "업데이트를 준비하고 있습니다." },
+  { phase: "preparing", message: "새 코드를 확인하고 있습니다." },
+  { phase: "backing-up", message: "현재 버전과 설정을 백업하고 있습니다." },
+  { phase: "installing", message: "필요한 파일을 설치하고 있습니다." },
+  { phase: "building", message: "새 버전을 빌드하고 있습니다. 잠시 기다려주세요." },
+  { phase: "restarting", message: "서버를 다시 시작하고 있습니다." },
+  { phase: "completed", message: "업데이트가 완료되었습니다." },
+];
 
-function UpdateDialog({ busy, job, error, enabled, reason, onClose, onUpdate }: {
+function UpdateDialog({ busy, job, error, enabled, reason, latestVersion, notesUrl, onClose, onUpdate }: {
   busy: boolean; job: UpdateJob | null; error: string; enabled: boolean; reason?: string | null;
+  latestVersion?: string; notesUrl: string;
   onClose: () => void; onUpdate: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const progress = updateProgress(job);
   return <dialog ref={dialog} className="admin-card update-dialog" aria-labelledby="update-heading" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <h2 id="update-heading">{busy ? "업데이트 중" : "업데이트"}</h2>
-    <p className="update-intro">{busy ? "완료되면 자동으로 다시 연결됩니다." : "최신 버전으로 업데이트할까요?"}</p>
-    <dl className="update-summary">
-      <div><dt>일시 중단</dt><dd>영상 재생 · 관리자 접속</dd></div>
-      <div><dt>유지</dt><dd>업로드한 영상 · 저장된 설정</dd></div>
-      <div><dt>실패 시</dt><dd>이전 버전으로 자동 복구</dd></div>
-    </dl>
-    {busy && <p className="admin-help">창을 열어두고 기다려주세요. 라즈베리파이는 몇 분 이상 걸릴 수 있습니다.</p>}
+    <h2 id="update-heading">{busy ? "Updating…" : "Update"}</h2>
+    <p className="update-intro">{busy ? "완료되면 자동으로 다시 연결됩니다." : <>최신 버전 ({latestVersion || "버전 확인 불가"})로 Update 할까요?</>}</p>
+    {!busy && <p className="update-notes"><a href={notesUrl} target="_blank" rel="noopener noreferrer">update 내용 보기</a></p>}
+    <ul className="update-summary">
+      <li>업데이트 중에는 영상 재생과 관리자 접속이 잠시 중단됩니다.</li>
+      <li>업로드한 영상과 저장된 설정은 유지됩니다.</li>
+      <li>업데이트에 실패하면 이전 버전으로 자동 복구됩니다.</li>
+    </ul>
+    {busy && <p className="admin-help update-wait-notice">창을 열어두고 기다려주세요. 업데이트 시간은 시스템 성능과 네트워크 환경에 따라 달라질 수 있습니다.</p>}
     {(busy || job?.phase === "failed" || job?.phase === "completed") && <div className="update-progress" aria-live="polite">
       <div className="update-progress-label"><span>진행률</span><strong>{progress}%</strong></div>
       <progress value={progress} max={100} aria-label="업데이트 진행률" />
@@ -33,8 +44,8 @@ function UpdateDialog({ busy, job, error, enabled, reason, onClose, onUpdate }: 
     {!enabled && reason && <p className="admin-help">{reason}</p>}
     {error && <p className="admin-error" role="alert">{error}</p>}
     <div className="section-save-buttons">
-      <button type="button" onClick={onClose}>{busy ? "닫기" : "취소"}</button>
-      <button type="button" disabled={busy || !enabled} onClick={onUpdate}>{busy ? "업데이트 중…" : "업데이트"}</button>
+      <button className="update-confirm-button" type="button" disabled={busy || !enabled} onClick={onUpdate}>{busy ? "Updating…" : "Update"}</button>
+      <button className="update-cancel-button" type="button" onClick={onClose}>{busy ? "Close" : "Cancel"}</button>
     </div>
   </dialog>;
 }
@@ -45,10 +56,13 @@ export default function VersionStatus() {
   const [starting, setStarting] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
+  const [previewStep, setPreviewStep] = useState(-1);
   const pending = useRef<string | null>(null);
   const lastCheck = useRef(0);
   const version = process.env.APP_BUILD_VERSION || "1.0.0";
+  const preview = process.env.NODE_ENV === "development";
   useEffect(() => {
+    if (preview) return;
     const controller = new AbortController();
     try { pending.current = localStorage.getItem(pendingKey); } catch { /* Storage is optional. */ }
     if (pending.current) { setWaiting(true); setOpen(true); }
@@ -67,7 +81,7 @@ export default function VersionStatus() {
         if (response.ok) {
           const next: ServerStatus = await response.json();
           if (controller.signal.aborted) return;
-          setUpdate(current => next.status === "unavailable" && current ? { ...next, status: current.status, url: current.url } : next);
+          setUpdate(current => next.status === "unavailable" && current ? { ...current, ...next, status: current.status } : next);
           if (active(next.job)) {
             pending.current = next.job!.id; setWaiting(true);
             try { localStorage.setItem(pendingKey, next.job!.id); } catch { /* Optional. */ }
@@ -86,7 +100,17 @@ export default function VersionStatus() {
     const visible = () => { lastCheck.current = 0; void refresh(); };
     document.addEventListener("visibilitychange", visible);
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
-  }, []);
+  }, [preview]);
+
+  useEffect(() => {
+    if (!preview || previewStep < 0) return;
+    const timer = setTimeout(() => {
+      if (previewStep === previewSteps.length - 1) {
+        setPreviewStep(-1); setOpen(false);
+      } else setPreviewStep(current => current + 1);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [preview, previewStep]);
 
   async function install() {
     if (starting || waiting) return;
@@ -103,12 +127,16 @@ export default function VersionStatus() {
     finally { lastCheck.current = 0; setStarting(false); }
   }
 
-  const busy = starting || waiting;
+  const previewJob: UpdateJob | null = previewStep < 0 ? null : { id: "preview", ...previewSteps[previewStep], updatedAt: 0 };
+  const busy = starting || waiting || (preview && previewStep >= 0);
   return <>
     <span className="app-version">Version {version}
-      {(update?.status === "available" || busy) && <button type="button" className="app-update" onClick={() => { setError(""); setOpen(true); }}>{busy ? "Updating…" : "Update"}</button>}
+      {(preview || update?.status === "available" || busy) && <button type="button" className="app-update" onClick={() => { setError(""); setOpen(true); }}>{busy ? "Updating…" : preview ? "Preview Update" : "Update"}</button>}
     </span>
-    {open && <UpdateDialog busy={busy} job={update?.job ?? null} error={error} enabled={update?.automatic.enabled ?? false}
-      reason={update?.automatic.reason} onClose={() => setOpen(false)} onUpdate={() => void install()} />}
+    {open && <UpdateDialog busy={busy} job={preview ? previewJob : update?.job ?? null} error={error} enabled={preview || (update?.automatic.enabled ?? false)}
+      latestVersion={preview ? version : update?.latestVersion}
+      notesUrl={update?.notesUrl || "https://github.com/banggumail/conditionalplayer/blob/main/CHANGELOG.md"}
+      reason={preview ? null : update?.automatic.reason} onClose={() => { setOpen(false); setPreviewStep(-1); }}
+      onUpdate={() => { if (preview) setPreviewStep(0); else void install(); }} />}
   </>;
 }

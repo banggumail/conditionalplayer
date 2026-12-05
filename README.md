@@ -2,6 +2,10 @@
 
 GitHub 저장소: https://github.com/banggumail/conditionalplayer
 
+버전별 변경사항: [업데이트 내용](CHANGELOG.md). 최신 변경사항이 위에 표시되며, 이전 버전의 기록은 아래에 유지합니다.
+
+관리자 화면의 Delete 버튼은 삭제할 때마다 관리자 비밀번호를 확인합니다. API Key의 Delete는 등록된 키를 제거하고 날씨 조회에 사용하지 않도록 합니다. 환경설정에 키가 있어도 자동 복귀하지 않으며, 새 API Key를 Apply로 등록하면 다시 사용할 수 있습니다.
+
 **Debian 12 + Nginx:** [설치 및 사용 설명서](docs/INSTALL-AND-USAGE.ko.md)에서 서버 설치·HTTPS·관리자 사용법·업데이트·백업을 순서대로 확인할 수 있습니다.
 
 라즈베리파이 설치, 자동 실행, 업데이트 표시 및 서버 업데이트 절차는 [배포 안내](deploy/README.md)를 참고하세요.
@@ -216,6 +220,8 @@ npm run test:integration
 | 기존 설정·사용 방식과 호환되지 않는 변경 | 주 버전 | `1.1.0 → 2.0.0` |
 
 한 번의 배포에 여러 변경이 포함되면 가장 큰 변경 기준으로 한 번만 올립니다. 문서나 개발 도구만 수정한 경우에는 버전을 유지할 수 있습니다.
+
+개발 중 변경사항은 `CHANGELOG.md` 맨 위의 `다음 업데이트 · 미배포`에 기록합니다. 배포할 때 최종 버전과 한국 시간 기준 배포일을 제목으로 정리하고, 이전 기록은 그대로 남깁니다. 업데이트 확인 창의 `update 내용 보기` 링크는 GitHub의 이 문서를 엽니다.
 
 `npm version patch --no-git-tag-version`, `npm version minor --no-git-tag-version`, `npm version major --no-git-tag-version` 중 해당 명령으로 `package.json`과 `package-lock.json`을 함께 갱신한 뒤 검증·빌드·커밋합니다. GitHub에 업로드하는 동작 자체가 버전을 자동으로 올리지는 않습니다. 관리자 화면에는 빌드할 때의 버전이 표시되며, Update 알림은 GitHub의 코드 변경 여부를 확인합니다.
 

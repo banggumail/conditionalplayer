@@ -2,6 +2,7 @@
 
 import type { ReactNode, SyntheticEvent } from "react";
 import type { EntryText } from "@/lib/site-settings.ts";
+import PasswordDeleteButton from "./password-delete-button";
 
 export default function EntryTextSettings({ texts, disabled, onChange, onSubmit, actions }: {
   texts: EntryText[]; disabled: boolean; onChange: (texts: EntryText[]) => void;
@@ -26,11 +27,11 @@ export default function EntryTextSettings({ texts, disabled, onChange, onSubmit,
             onChange={event => update(index, { content: event.target.value })} />
         </label>
         <div className="entry-text-options">
-          <label>폰트 크기 <input type="number" min={12} max={240} step={1} required
-            aria-label={`Text ${index + 1} 폰트 크기`} value={text.fontSize || ""}
+          <label>Font size <input type="number" min={12} max={240} step={1} required
+            aria-label={`Text ${index + 1} Font size`} value={text.fontSize || ""}
             onChange={event => update(index, { fontSize: Number(event.target.value) })} /> px</label>
-          <button type="button" className="video-delete-button"
-            aria-label={`Delete Text ${index + 1}`} onClick={() => onChange(texts.filter((_, i) => i !== index))}>Delete</button>
+          <PasswordDeleteButton title="Delete text" description={`Text ${index + 1}을 삭제합니다.`}
+            aria-label={`Delete Text ${index + 1}`} disabled={disabled} onDelete={() => onChange(texts.filter((_, i) => i !== index))} />
         </div>
       </fieldset>)}
     </div>
