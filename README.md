@@ -208,3 +208,14 @@ npm run test:integration
 ## 기존 데이터 이전 기록
 
 기존 관리자 설정과 업로드 영상은 로컬 SQLite와 `uploads`로 이전했습니다. 원래 저장소, 내보낸 설정, 이전 플랫폼용 코드는 `data/migration-backup`에 보관했습니다. 현재 실행·빌드·영상 저장·관리자 로그인에는 이전 플랫폼이 필요하지 않습니다.
+
+
+## 크레딧과 라이선스
+
+- Concept by 손주영
+- Developed by 2b
+- AI-assisted development with OpenAI GPT
+
+이 프로젝트의 원본 애플리케이션 코드는 [MIT License](LICENSE)로 배포합니다. 저작권 고지와 라이선스 전문은 `LICENSE`에 포함되어 있습니다.
+
+서드파티 폰트, 라이브러리, 외부에서 가져온 코드는 각자의 라이선스를 따릅니다. `public/fonts`의 OFL 및 출처 고지, `vendor`의 라이선스와 각 의존 패키지의 라이선스를 함께 유지합니다. 업로드한 영상·이미지 등의 콘텐츠 이용 조건은 해당 권리자가 정한 조건을 따르며, 앱 코드의 MIT 라이선스가 자동으로 적용되지 않습니다.

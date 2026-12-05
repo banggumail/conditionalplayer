@@ -441,8 +441,9 @@ html:has(.admin-shell)::-webkit-scrollbar-thumb:active { border-color: #808080 #
 .weather-api-status[data-configured="true"] { color: blue; background: #47ff66; }
 .weather-api-header .weather-api-status { margin: 0; white-space: nowrap; flex: none; }
 .weather-api-actions { margin-top: 8px; }
-.app-credits { display: flex; flex-direction: column; gap: 3px; color: var(--admin-exterior-text, #404040); font-size: 10px; line-height: 1.5; }
-.app-copyright { white-space: nowrap; font-size: 9px; }
+.app-credits { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; color: var(--admin-exterior-text, #404040); font-size: 10px; line-height: 1.5; text-align: right; }
+.app-credit-links { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.app-credit-links a { color: inherit; text-underline-offset: 2px; }
 .app-version { display: flex; align-items: center; gap: 6px; }
 .app-update { padding: 0 4px; border-radius: 3px; background: #47ff66; color: blue; font-size: 9px; text-decoration: none; }
 .admin-shell button.app-update { padding: 0 4px; min-height: 0; border: 0; background: #47ff66; color: blue; font-size: 9px !important; }

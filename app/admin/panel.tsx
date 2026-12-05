@@ -460,8 +460,14 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
             <AccountSettings initialUsername={username} />
             <WeatherApiSettings initialStatus={initialWeatherApiStatus} onSaved={() => setWeatherKeyRevision(current => current + 1)} />
             <footer className="app-credits" aria-label="웹앱 크레딧">
-              <span className="app-copyright">Copyright © 2026 손주영. All rights reserved.</span>
-              <span>Developer: 2b</span>
+              <span>Concept by 손주영</span>
+              <span>Developed by 2b</span>
+              <span>AI-assisted development with OpenAI GPT</span>
+              <span className="app-credit-links">
+                <a href="https://github.com/banggumail/conditionalplayer/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+                <span aria-hidden="true">·</span>
+                <a href="https://github.com/banggumail/conditionalplayer" target="_blank" rel="noopener noreferrer">GitHub</a>
+              </span>
               <VersionStatus />
             </footer>
           </div>
