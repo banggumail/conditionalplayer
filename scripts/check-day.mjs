@@ -180,7 +180,7 @@ try {
   assert.equal((admin.match(/aria-label="Upload \d{2}:00/g) || []).length, 0);
   assert.ok(!admin.includes('aria-label="24/7 모드"'));
   assert.ok(admin.includes('id="normal-videos-heading">Normal</h3>'));
-  assert.ok(admin.includes('id="day-videos-heading">24/7 '));
+  assert.ok(admin.includes('id="day-videos-heading">24/7</h3>'));
   assert.ok(admin.includes('aria-label="Apply conditions"'));
   assert.ok(admin.includes('HLS 처리 완료 후 서버의 원본 파일은 자동 삭제됩니다.'));
   assert.ok((await (await request('/')).text()).includes('data-playback-source="background"'));

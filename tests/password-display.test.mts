@@ -63,6 +63,6 @@ test("version 2 databases migrate without changing account credentials or site s
   closeDatabase();
   assert.deepEqual(readAdminAccount(), account);
   assert.deepEqual(readSettingsRow(), settings);
-  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 6);
+  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 7);
   assert.equal(readPasswordDisplay(), null);
 });

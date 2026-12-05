@@ -29,6 +29,7 @@ import { usePlaybackWeather } from "../use-playback-weather";
 import { landingWeatherMessage } from "@/lib/landing-weather";
 import { playbackStatusParts } from "@/lib/playback-status";
 import { useCurrentKoreanHour } from "../use-server-clock";
+import { videoActivityMessage, type VideoActivity } from "@/lib/video-activity.ts";
 
 function fileSize(size: number) { return size ? `${(size / 1024 / 1024).toFixed(1)} MB` : ""; }
 function transferSize(size: number) { return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : fileSize(size); }
@@ -52,22 +53,56 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
   });
   const [videos, setVideos] = useState(initialVideos);
   const [dayState, setDayState] = useState(initialDayState);
+  const dayStateRef = useRef(initialDayState);
+  const pendingDayUploads = useRef(new Map<string, { name: string; hour: number }>(initialDayState.slots.flatMap(slot => {
+    const asset = slot.asset;
+    return asset && asset.state !== "error" && (asset.state !== "ready" || initialSnapshot.settings.daySchedule[slot.hour] !== asset.id)
+      ? [[asset.id, { name: asset.video.name, hour: slot.hour }] as const] : [];
+  })));
+  const [videoFeedback, setVideoFeedback] = useState<{ message: string; error?: boolean } | null>(null);
+  const onVideoActivity = useCallback((activity: VideoActivity) => {
+    setVideoFeedback({ message: videoActivityMessage(activity), error: activity.phase === "failed" });
+  }, []);
+  const finishDayUploads = useCallback((state: DayState, schedule: (string | null)[]) => {
+    for (const [id, upload] of pendingDayUploads.current) {
+      const slot = state.slots[upload.hour];
+      const asset = slot?.versions.find(asset => asset.id === id) ?? (slot?.asset?.id === id ? slot.asset : null);
+      if (schedule[upload.hour] !== id || asset?.state !== "ready") continue;
+      pendingDayUploads.current.delete(id);
+      onVideoActivity({ name: upload.name, phase: "complete" });
+    }
+  }, [onVideoActivity]);
+  const updateDayState = useCallback((state: DayState) => {
+    dayStateRef.current = state;
+    setDayState(state);
+    finishDayUploads(state, saved.settings.daySchedule);
+  }, [finishDayUploads, saved.settings.daySchedule]);
+  const registerDayUpload = useCallback((video: VideoAsset, hour: number) => {
+    const id = video.url.split("/").pop()!.replace(/\.mp4$/, "");
+    pendingDayUploads.current.set(id, { name: video.name, hour });
+    onVideoActivity({ name: video.name, phase: "uploading" });
+  }, [onVideoActivity]);
   const [dayBusy, setDayBusy] = useState(false);
   const [faviconBusy, setFaviconBusy] = useState(false);
   useFavicon(saved.settings.favicon);
   const updateDaySchedule = useCallback((daySchedule: (string | null)[]) => {
     setDraft(current => current.daySchedule.join() === daySchedule.join() ? current : { ...current, daySchedule });
   }, []);
-  const updateDaySnapshot = useCallback((snapshot: SettingsSnapshot, removed: string) => {
+  const updateDaySnapshot = useCallback((snapshot: SettingsSnapshot, removed: string, name: string) => {
+    pendingDayUploads.current.delete(removed);
     setSaved(snapshot); setDraft(current => ({ ...current, daySchedule: current.daySchedule.map(id => id === removed ? null : id) }));
-  }, []);
+    onVideoActivity({ name, phase: "deleted" });
+  }, [onVideoActivity]);
   const [deletingVideo, setDeletingVideo] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VideoAsset | null>(null);
   const [weatherKeyRevision, setWeatherKeyRevision] = useState(0);
   const { weather, status: weatherStatus } = usePlaybackWeather({ location: saved.settings.location, enabled: true, initialWeather, pollMs: 60_000, revision: weatherKeyRevision });
   const uploads = useVideoUploads(initialUploads,
-    video => setVideos(current => [video, ...current.filter(item => item.url !== video.url)]),
-    id => setVideos(current => current.filter(video => !video.url.startsWith(`/api/media/${id}.`))));
+    video => {
+      setVideos(current => [video, ...current.filter(item => item.url !== video.url)]);
+      onVideoActivity({ name: video.name, phase: "complete" });
+    },
+    id => setVideos(current => current.filter(video => !video.url.startsWith(`/api/media/${id}.`))), "normal", onVideoActivity);
   const uploadStatuses = uploads.jobs, uploading = uploads.uploading;
   const activeUpload = uploadStatuses.find(status => ["preparing", "uploading", "saving"].includes(status.phase));
   const [saving, setSaving] = useState<SettingsSection | null>(null);
@@ -84,19 +119,22 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
   useEffect(() => { document.title = saved.settings.title; }, [saved.settings.title]);
 
   useEffect(() => {
+    if (!videoFeedback) return;
+    const timer = setTimeout(() => setVideoFeedback(current => current === videoFeedback ? null : current), 10_000);
+    return () => clearTimeout(timer);
+  }, [videoFeedback]);
+
+  useEffect(() => {
     const key = JSON.stringify(sectionValues(draft, "video"));
     if (busy || key === failedVideoSave || !sectionChanged(saved.settings, draft, "video")) return;
     const timer = setTimeout(async () => {
       const parsed = settingsSchema.safeParse(mergeSettingsSection(saved.settings, draft, "video"));
       if (!parsed.success) {
         setFailedVideoSave(key);
-        setNotices(current => ({ ...current, video: "" }));
-        setErrors(current => ({ ...current, video: parsed.error.issues[0]?.message ?? "영상 설정을 확인해주세요." }));
+        setVideoFeedback({ message: parsed.error.issues[0]?.message ?? "영상 설정을 확인해주세요.", error: true });
         return;
       }
       setSaving("video");
-      setErrors(current => ({ ...current, video: "" }));
-      setNotices(current => ({ ...current, video: "" }));
       try {
         const response = await fetch("/api/admin/settings", {
           method: "PUT", headers: { "Content-Type": "application/json" },
@@ -112,14 +150,14 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
             ? body.settings.normalVideoLoops : current.normalVideoLoops,
         }));
         setFailedVideoSave("");
-        setNotices(current => ({ ...current, video: "영상 변경사항을 자동 저장했습니다." }));
+        finishDayUploads(dayStateRef.current, body.settings.daySchedule);
       } catch (failure) {
         setFailedVideoSave(key);
-        setErrors(current => ({ ...current, video: failure instanceof Error ? failure.message : "영상 변경사항을 저장하지 못했습니다." }));
+        setVideoFeedback({ message: failure instanceof Error ? failure.message : "영상 변경사항을 저장하지 못했습니다.", error: true });
       } finally { setSaving(null); }
     }, 300);
     return () => clearTimeout(timer);
-  }, [busy, draft, saved, failedVideoSave]);
+  }, [busy, draft, saved, failedVideoSave, finishDayUploads]);
 
   function change(update: Partial<SiteSettings>) {
     setDraft(current => ({ ...current, ...update }));
@@ -136,11 +174,13 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
 
   function clearFeedback(section: SettingsSection) {
     if (section === "video") setFailedVideoSave("");
+    if (section === "video" || section === "normalVideo") setVideoFeedback(null);
     setErrors(current => ({ ...current, [section]: "" }));
     setNotices(current => ({ ...current, [section]: "" }));
   }
 
   function showError(section: SettingsSection, message: string) {
+    if (section === "video" || section === "normalVideo") { setVideoFeedback({ message, error: true }); return; }
     setErrors(current => ({ ...current, [section]: message }));
   }
 
@@ -175,7 +215,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
           normalPlaybackConditions: current.normalPlaybackConditions?.map(condition => condition.video?.url === video.url ? { ...condition, video: null } : condition) ?? null };
       });
       setPreviewError(false);
-      setNotices(current => ({ ...current, normalVideo: "영상 파일과 목록에서 삭제했습니다." }));
+      onVideoActivity({ name: video.name, phase: "deleted" });
       setDeleteTarget(null);
     }
     finally { setDeletingVideo(null); }
@@ -219,7 +259,9 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
       if (!response.ok) throw new Error(body.error || "저장하지 못했습니다.");
       setSaved(body);
       setDraft(current => mergeSettingsSection(current, body.settings, section));
-      setNotices(current => ({ ...current, [section]: section === "favicon" ? "" : "저장했습니다. 메인 페이지에 10초 안에 반영됩니다." }));
+      if (section !== "video" && section !== "normalVideo") {
+        setNotices(current => ({ ...current, [section]: section === "favicon" ? "" : "저장했습니다. 메인 페이지에 10초 안에 반영됩니다." }));
+      }
     } catch (failure) { showError(section, failure instanceof Error ? failure.message : "저장하지 못했습니다."); }
     finally { setSaving(null); }
   }
@@ -404,9 +446,10 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
               </form>
             </section>
             <section className="admin-card" aria-labelledby="video-heading">
-              <h2 id="video-heading">Videos <span className="video-format-note">(H.264, MP4)</span></h2>
+              <h2 id="video-heading">Videos</h2>
               <section className="video-source-section" aria-labelledby="normal-videos-heading">
               <h3 id="normal-videos-heading">Normal</h3>
+              <p className="video-source-note">* 권장 설정: MP4 · H.264</p>
               <input ref={uploadInput} className="upload-input" type="file" accept="video/mp4,video/webm,.mp4,.webm" disabled={busy} hidden multiple
                 onChange={event => { clearFeedback("video"); clearFeedback("normalVideo"); uploads.addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               <input ref={retryInput} className="upload-input" type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden
@@ -429,7 +472,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                       {video ? <button type="button" className="video-delete-button" aria-label={`Delete ${name}`} disabled={busy || !/^\/(?:api\/media|videos)\//.test(video.url)}
                         onClick={() => setDeleteTarget(video)}>{deletingVideo === video.url ? "Deleting…" : "Delete"}</button>
                         : <div className="upload-row-actions">
-                          <span className="upload-status-label">{status!.phase === "queued" ? "Queued" : status!.phase === "preparing" ? "Preparing..." : status!.phase === "uploading" ? `Uploading ${uploadPercent(status!)}%` : status!.phase === "saving" ? "Saving..." : "Upload failed"}</span>
+                          <span className="upload-status-label">{status!.phase === "queued" ? "Queued" : status!.phase === "error" ? "Upload failed" : `Uploading ${uploadPercent(status!)}%`}</span>
                           <div className="upload-row-buttons">
                             {status!.phase === "error" && <button type="button" className="upload-retry-button" aria-label={`Retry ${name}`} title="저장된 지점부터 이어서 업로드" onClick={() => retryUpload(status!.id)}>↻ Retry</button>}
                             <button type="button" className="upload-stop-button" aria-label={`Stop ${name}`} onClick={() => uploads.stop(status!.id)}>Stop</button>
@@ -447,7 +490,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                   <div className="video-library-row-main">
                     <span className="video-file-name">n/a</span>
               <button className="video-upload-button admin-action-button" type="button" disabled={busy} title="MP4 · WebM · 여러 파일 선택 가능"
-                onClick={() => uploadInput.current?.click()}>{uploading ? `${activeUpload?.phase === "saving" ? "Saving..." : "Uploading"} ${activeUpload ? uploadStatuses.indexOf(activeUpload) + 1 : 1}/${uploadStatuses.length}` : "Upload"}</button>
+                onClick={() => uploadInput.current?.click()}>{uploading ? `Uploading ${activeUpload ? uploadStatuses.indexOf(activeUpload) + 1 : 1}/${uploadStatuses.length}` : "Upload"}</button>
                   </div>
                 </li>
               </ul>
@@ -455,20 +498,23 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
               <p className="admin-help">* Loop를 해제하면 한 번 재생 후 마지막 장면을 유지합니다. 새로고침하면 다시 재생됩니다.</p>
               </section>
               <section className="video-source-section" aria-labelledby="day-videos-heading">
-                <h3 id="day-videos-heading">24/7 <span className="day-upload-note">(HLS 분할 처리로 Normal보다 업로드 완료까지 시간이 더 걸릴 수 있습니다.)</span></h3>
+                <h3 id="day-videos-heading">24/7</h3>
+                <p className="video-source-note">* 권장 설정: MP4 · H.264 / 오디오 AAC · 48kHz · 스테레오 2채널 1트랙<br />
+                  <span className="video-source-matching-note">* 24/7의 모든 영상은 해상도·프레임레이트·오디오 유무·샘플레이트·채널 수를 동일하게 맞춰주세요.</span><br />
+                  * 영상 및 오디오 비트레이트는 달라도 됩니다.<br />
+                  * 일부 영상만 소리가 없으면 무음 AAC 트랙을 포함해주세요.<br />
+                  * HLS 분할 처리로 Normal보다 업로드 완료까지 시간이 더 걸릴 수 있습니다.<br />
+                  * HLS 처리 완료 후 서버의 원본 파일은 자동 삭제됩니다. 원본은 별도로 보관해주세요.</p>
                 <DaySlots initialState={initialDayState} initialUploads={initialUploads} snapshot={saved} busy={busy} visible
-                  onSchedule={updateDaySchedule} onBusy={setDayBusy} onSnapshot={updateDaySnapshot} onState={setDayState} />
+                  onSchedule={updateDaySchedule} onBusy={setDayBusy} onSnapshot={updateDaySnapshot} onState={updateDayState}
+                  onUploaded={registerDayUpload} onActivity={onVideoActivity} />
                 <p className="admin-help">비어 있는 시간대에는 배경만 표시됩니다.</p>
               </section>
               <p className="admin-help">* 중단된 업로드의 임시 파일과 기록은 마지막 활동 후 {UPLOAD_RETENTION_DAYS}일이 지나면 자동 삭제됩니다.</p>
-              {saving === "video" && <p className="admin-notice" role="status">영상 변경사항을 자동 저장하는 중입니다.</p>}
-              {errors.video && <div>
-                <p className="admin-error" role="alert">{errors.video}</p>
-                <button type="button" className="admin-action-button" aria-label="영상 변경 다시 저장" disabled={busy}
-                  onClick={() => { setFailedVideoSave(""); clearFeedback("video"); }}>다시 저장</button>
-              </div>}
-              {saving !== "video" && notices.video && <p className="admin-notice" role="status">{notices.video}</p>}
-              {notices.normalVideo && <p className="admin-notice" role="status">{notices.normalVideo}</p>}
+              {videoFeedback && <p className={videoFeedback.error ? "admin-error" : "admin-notice"}
+                role={videoFeedback.error ? "alert" : "status"}>{videoFeedback.message}</p>}
+              {failedVideoSave && <button type="button" className="admin-action-button" aria-label="영상 변경 다시 저장" disabled={busy}
+                onClick={() => clearFeedback("video")}>다시 저장</button>}
             </section>
           </aside>
           <div className="admin-account-column">

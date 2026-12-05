@@ -22,7 +22,7 @@ export function getDatabase(): DatabaseSync {
   const db = new DatabaseSync(databasePath);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()?.user_version as number;
-  if (version > 6) { db.close(); throw new Error("Database version is newer than this application."); }
+  if (version > 7) { db.close(); throw new Error("Database version is newer than this application."); }
   if (version < 1) db.exec(`
     BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS site_settings (
@@ -85,6 +85,15 @@ export function getDatabase(): DatabaseSync {
       CREATE TABLE IF NOT EXISTS hls_worker (id TEXT PRIMARY KEY, owner TEXT NOT NULL, heartbeat INTEGER NOT NULL);
       PRAGMA user_version=6; COMMIT;`);
   }
+  if (version < 7) db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS video_technical_metadata (
+      filename TEXT PRIMARY KEY REFERENCES uploaded_videos(filename) ON DELETE CASCADE,
+      metadata TEXT NOT NULL
+    );
+    PRAGMA user_version=7;
+    COMMIT;
+  `);
   databases.set(databasePath, db);
   return db;
 }

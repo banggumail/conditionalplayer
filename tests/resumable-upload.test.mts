@@ -101,6 +101,6 @@ test("schema 3 migrates to resumable sessions without changing settings or video
   const beforeVideos = listVideos(); writeSettingsRow('{"title":"Keep"}', 0); const beforeSettings = readSettingsRow();
   getDatabase().exec("DROP TABLE video_upload_sessions; PRAGMA user_version=3;"); closeDatabase();
   assert.deepEqual(listVideos(), beforeVideos); assert.deepEqual(readSettingsRow(), beforeSettings);
-  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 6);
+  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 7);
   assert.deepEqual(listUploadSessions(), []);
 });

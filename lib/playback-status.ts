@@ -2,7 +2,7 @@ import type { DayState } from "./day-protocol.ts";
 import type { PlaybackRule, SiteSettings } from "./site-settings.ts";
 
 export const NO_PLAYBACK_DESCRIPTION = "Always/Conditional 을 선택하고 재생할 영상을 선택할 수 있습니다.";
-export const NO_VIDEO_DESCRIPTION = "현재는 재생할 영상이 없습니다.";
+export const NO_VIDEO_DESCRIPTION = "재생할 영상이 없습니다.";
 export type PlaybackStatusPart = { text: string; changing: boolean };
 const fixed = (text: string): PlaybackStatusPart => ({ text, changing: false });
 const changing = (text: string): PlaybackStatusPart => ({ text, changing: true });
@@ -31,7 +31,8 @@ function hourlyVideoName(settings: SiteSettings, hour: number | null, state: Day
 
 export function playbackStatusParts(settings: SiteSettings, hour: number | null, state: DayState): PlaybackStatusPart[][] {
   if (!settings.alwaysEnabled && !settings.weatherEnabled) return [[fixed(NO_PLAYBACK_DESCRIPTION)], [changing(NO_VIDEO_DESCRIPTION)]];
-  const hourly = [fixed("시간 별로 저장된 영상 ("), changing(hourlyVideoName(settings, hour, state)), fixed(")")];
+  const hourlyName = hourlyVideoName(settings, hour, state);
+  const hourly = [fixed("시간 별로 저장된 영상 ("), changing(hourlyName), fixed(")")];
   const sentences: PlaybackStatusPart[][] = [];
   if (settings.weatherEnabled) {
     const conditions = settings.normalPlaybackConditions ?? [];
@@ -46,9 +47,10 @@ export function playbackStatusParts(settings: SiteSettings, hour: number | null,
   }
   if (settings.alwaysEnabled) {
     const source = settings.defaultPlaybackSource ?? settings.conditionSource;
-    const video = source === "day" ? hourly : settings.video ? [changing(settings.video.name)] : null;
+    const video = source === "day" ? hourlyName === "n/a" ? null : hourly : settings.video ? [changing(settings.video.name)] : null;
     if (!video) {
-      if (settings.weatherEnabled) sentences.push([changing("설정된 조건에 해당하지 않을 때 재생할 Normal 영상을 선택해주세요.")]);
+      if (source === "day") sentences.push([changing("현재 시간대에는 재생할 영상이 없습니다.")]);
+      else if (settings.weatherEnabled) sentences.push([changing("설정된 조건에 해당하지 않을 때 재생할 Normal 영상을 선택해주세요.")]);
       else sentences.push([fixed("항상 재생할 Normal 영상을 선택해주세요.")], [changing(NO_VIDEO_DESCRIPTION)]);
     } else sentences.push(settings.weatherEnabled ? [fixed("설정된 조건에 해당하지 않으면 "), ...video, fixed("가 재생됩니다.")]
       : [...video, fixed("가 항상 재생됩니다.")]);

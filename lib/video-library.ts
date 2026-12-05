@@ -8,7 +8,7 @@ export class VideoLibraryError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-function localVideo(url: string) {
+export function localVideo(url: string) {
   if (url.startsWith("/api/media/")) {
     const filename = url.slice("/api/media/".length);
     if (validVideoFilename(filename)) return { path: join(storagePaths().uploadDir, filename), filename, uploaded: true };

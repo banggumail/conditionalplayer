@@ -15,6 +15,7 @@ import { listVideoLibrary, deleteLibraryVideo } from "../lib/video-library.ts";
 import { DEFAULT_SETTINGS } from "../lib/site-settings.ts";
 import { getSiteSettings, saveSiteSettings } from "../lib/settings-store.ts";
 import { mergeSettingsSection } from "../lib/settings-sections.ts";
+import { inspectVideo } from "../lib/video-inspection.ts";
 
 const root = await mkdtemp(join(tmpdir(), "day-hls-test-"));
 const previous = { data: process.env.DATA_DIR, uploads: process.env.UPLOAD_DIR };
@@ -80,6 +81,10 @@ test("real one-hour H.264 upload is durably queued and stream-copied to HLS at i
   assert.equal(segments.length, 600);
   assert.equal(existsSync(join(process.env.UPLOAD_DIR!, `${session.id}.mp4`)), false, "Only the source file is removed after HLS is ready");
   assert.equal(findVideo(`${session.id}.mp4`)!.sha256, hash);
+  const metadata = await inspectVideo(`/api/media/${session.id}.mp4`);
+  assert.equal(metadata.source, "original", "Original probe metadata must remain after source cleanup");
+  assert.equal(metadata.width, 160); assert.equal(metadata.videoCodec, "h264");
+  assert.deepEqual(metadata.audio, []);
   assert.equal(getDayState().slots[0].asset!.video.uploadedAt, findVideo(`${session.id}.mp4`)!.uploaded_at);
   // Repeated completion does not create a second asset or processing job.
   await completeUploadSession(session.id); assert.equal(dayRow(session.id).state, "ready");

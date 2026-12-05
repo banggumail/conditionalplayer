@@ -18,16 +18,20 @@ function settings(): SiteSettings {
 test("disabled and Always-only states use the requested sentences", () => {
   assert.deepEqual(playbackStatusSentences({ ...settings(), alwaysEnabled: false }, 12, state), [NO_PLAYBACK_DESCRIPTION, NO_VIDEO_DESCRIPTION]);
   assert.equal(NO_PLAYBACK_DESCRIPTION, "Always/Conditional 을 선택하고 재생할 영상을 선택할 수 있습니다.");
-  assert.equal(NO_VIDEO_DESCRIPTION, "현재는 재생할 영상이 없습니다.");
+  assert.equal(NO_VIDEO_DESCRIPTION, "재생할 영상이 없습니다.");
   assert.deepEqual(playbackStatusSentences(settings(), 12, state), ["default.mp4가 항상 재생됩니다."]);
   assert.deepEqual(playbackStatusSentences({ ...settings(), video: null }, 12, state),
-    ["항상 재생할 Normal 영상을 선택해주세요.", "현재는 재생할 영상이 없습니다."]);
+    ["항상 재생할 Normal 영상을 선택해주세요.", "재생할 영상이 없습니다."]);
 });
 
-test("24/7 descriptions use the current published file, n/a for empty slots, and updated metadata", () => {
+test("24/7 descriptions show the current file or the no-video message for an empty hour", () => {
   const config = { ...settings(), defaultPlaybackSource: "day" as const };
   assert.deepEqual(playbackStatusSentences(config, 12, state), ["시간 별로 저장된 영상 (noon.mp4)가 항상 재생됩니다."]);
-  assert.deepEqual(playbackStatusSentences(config, 13, state), ["시간 별로 저장된 영상 (n/a)가 항상 재생됩니다."]);
+  assert.deepEqual(playbackStatusSentences(config, 13, state), ["현재 시간대에는 재생할 영상이 없습니다."]);
+  assert.deepEqual(playbackStatusSentences({ ...config, daySchedule: Array(24).fill(null) }, null, state), ["현재 시간대에는 재생할 영상이 없습니다."]);
+  assert.deepEqual(playbackStatusSentences({ ...config, weatherEnabled: true, normalPlaybackConditions: [
+    { rule: { type: "precipitation", value: "rain" }, source: "normal", video: normal },
+  ] }, 13, state), ["비가 내릴 때 default.mp4가 재생됩니다.", "현재 시간대에는 재생할 영상이 없습니다."]);
   assert.deepEqual(playbackStatusSentences(config, null, state), ["시간 별로 저장된 영상 (현재 시간 확인 중)가 항상 재생됩니다."]);
   const updated = structuredClone(state);
   updated.slots[12].asset!.video.name = "updated-noon.mp4";

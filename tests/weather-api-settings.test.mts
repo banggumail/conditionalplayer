@@ -119,5 +119,5 @@ test("schema 4 migrates without changing existing published settings", () => {
   getDatabase().exec("DROP TABLE weather_api_settings; PRAGMA user_version=4;"); closeDatabase();
   assert.equal(getWeatherServiceKey(), null);
   assert.deepEqual(readSettingsRow(), before);
-  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 6);
+  assert.equal(getDatabase().prepare("PRAGMA user_version").get()!.user_version, 7);
 });

@@ -4,6 +4,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { UPLOAD_CHUNK_BYTES, type UploadSession } from "@/lib/upload-protocol";
 import type { VideoAsset } from "@/lib/site-settings.ts";
+import type { VideoActivity } from "@/lib/video-activity.ts";
 
 export type UploadJob = {
   id: string; sessionId?: string; name: string; total: number; lastModified: number; fingerprint?: string;
@@ -35,15 +36,16 @@ async function fingerprint(file: File, dayHour?: number) {
   return bytesToHex(hash.digest());
 }
 
-export function useVideoUploads(initial: UploadSession[], onComplete: (video: VideoAsset, dayHour?: number) => void, onCancelled: (id: string) => void, scope: "normal" | "day" = "normal") {
+export function useVideoUploads(initial: UploadSession[], onComplete: (video: VideoAsset, dayHour?: number) => void, onCancelled: (id: string) => void,
+  scope: "normal" | "day" = "normal", onActivity?: (activity: VideoActivity) => void) {
   const stopStorage = scope === "day" ? `${STOP_STORAGE}-day` : STOP_STORAGE;
   const [jobs, setJobs] = useState<UploadJob[]>(() => initial.filter(session => scope === "day" ? session.dayHour !== undefined : session.dayHour === undefined).map(session => ({ id: session.id, sessionId: session.id, name: session.name, total: session.size, dayHour: session.dayHour,
     lastModified: session.lastModified, fingerprint: session.fingerprint, loaded: session.offset, confirmed: session.offset, phase: "error",
     error: "이전 전송이 중단되었습니다. Retry를 누르고 같은 파일을 선택하면 이어서 업로드합니다." })));
   const jobsRef = useRef(jobs), files = useRef(new Map<string, File>()), stopped = useRef(new Set<string>());
   const active = useRef<{ id: string; xhr: XMLHttpRequest } | null>(null), running = useRef(false), mounted = useRef(true), sequence = useRef(0);
-  const callbacks = useRef({ onComplete, onCancelled });
-  useEffect(() => { callbacks.current = { onComplete, onCancelled }; }, [onComplete, onCancelled]);
+  const callbacks = useRef({ onComplete, onCancelled, onActivity });
+  useEffect(() => { callbacks.current = { onComplete, onCancelled, onActivity }; }, [onComplete, onCancelled, onActivity]);
   const [uploading, setUploading] = useState(false), [cleanupWarning, setCleanupWarning] = useState("");
   const pendingStops = useRef(new Set<string>()), [pendingStopIds, setPendingStopIds] = useState<string[]>([]);
 
@@ -117,6 +119,7 @@ export function useVideoUploads(initial: UploadSession[], onComplete: (video: Vi
   async function run(job: UploadJob) {
     const file = files.current.get(job.id);
     if (!file) throw new Error("Retry를 누르고 원래 파일을 다시 선택해주세요.");
+    callbacks.current.onActivity?.({ name: job.name, phase: "uploading" });
     patch(job.id, { phase: "preparing", error: undefined });
     const identity = await fingerprint(file, job.dayHour);
     if (job.fingerprint && identity !== job.fingerprint) throw new Error("원래 파일과 일치하지 않습니다. 같은 파일을 다시 선택해주세요.");
@@ -161,8 +164,11 @@ export function useVideoUploads(initial: UploadSession[], onComplete: (video: Vi
         if (!job) break;
         try { await run(job); }
         catch (error) {
-          if (!isStopped(job.id)) patch(job.id, { phase: "error", loaded: jobsRef.current.find(value => value.id === job.id)?.confirmed ?? 0,
-            error: error instanceof Error ? error.message : "업로드하지 못했습니다. Retry를 눌러주세요." });
+          if (!isStopped(job.id)) {
+            patch(job.id, { phase: "error", loaded: jobsRef.current.find(value => value.id === job.id)?.confirmed ?? 0,
+              error: error instanceof Error ? error.message : "업로드하지 못했습니다. Retry를 눌러주세요." });
+            callbacks.current.onActivity?.({ name: job.name, phase: "failed" });
+          }
         } finally { active.current = null; }
       }
     } finally { running.current = false; if (mounted.current) setUploading(false); }
@@ -191,6 +197,7 @@ export function useVideoUploads(initial: UploadSession[], onComplete: (video: Vi
   }
   function stop(id: string) {
     const job = jobsRef.current.find(value => value.id === id); if (!job) return;
+    callbacks.current.onActivity?.({ name: job.name, phase: "cancelled" });
     stopped.current.add(id); files.current.delete(id); change(current => current.filter(value => value.id !== id));
     if (active.current?.id === id) active.current.xhr.abort();
     if (job.sessionId) void discardSession(job.sessionId);

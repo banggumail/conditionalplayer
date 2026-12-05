@@ -6,6 +6,7 @@ import { dayDirectory, dayRow, DayError, type DayRow } from "./day-store.ts";
 import { findVideo, getDatabase, storagePaths, validVideoFilename } from "./storage.ts";
 import type { HlsSegment } from "./day-protocol.ts";
 import { assertUploadSpace, reservedUploadBytes } from "./upload-space.ts";
+import { rememberVideoProbe } from "./video-inspection.ts";
 
 type Probe = { format?: { duration?: string; format_name?: string }; streams?: Array<{
   codec_type?: string; codec_name?: string; width?: number; height?: number; pix_fmt?: string;
@@ -134,8 +135,10 @@ export async function processDayJob(job: DayRow, owner: string, signal: AbortSig
   const source = join(storagePaths().uploadDir, job.filename);
   let lastProgress = 0, ready = false;
   try {
-    const info = validateDayProbe(JSON.parse(await execute(process.env.FFPROBE_PATH || "ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", source], signal)));
+    const probe = JSON.parse(await execute(process.env.FFPROBE_PATH || "ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", source], signal));
+    const info = validateDayProbe(probe);
     signal.throwIfAborted();
+    rememberVideoProbe(job.filename, probe);
     // Repeating a short clip to one hour can create much more data than the source file.
     const expectedBytes = Math.ceil((await stat(source)).size * 3600 / info.duration * 1.2) + 16 * 1024 * 1024;
     assertUploadSpace(reservedUploadBytes() + expectedBytes);

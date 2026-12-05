@@ -4,18 +4,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { DayAsset, DayState } from "@/lib/day-protocol";
 import { dayDraftSchedule, hourLabel } from "@/lib/day-protocol";
-import type { SettingsSnapshot } from "@/lib/site-settings";
+import type { SettingsSnapshot, VideoAsset } from "@/lib/site-settings";
+import type { VideoActivity } from "@/lib/video-activity.ts";
 import type { UploadSession } from "@/lib/upload-protocol";
 import { useVideoUploads } from "./use-video-uploads";
 import DeleteVideoDialog from "./delete-video-dialog";
 import VideoMetadata from "./video-metadata";
 import { useCurrentKoreanHour } from "../use-server-clock";
 
-export default function DaySlots({ initialState, initialUploads, snapshot, busy, visible, onSchedule, onBusy, onSnapshot, onState }: {
+export default function DaySlots({ initialState, initialUploads, snapshot, busy, visible, onSchedule, onBusy, onSnapshot, onState, onUploaded, onActivity }: {
   initialState: DayState; initialUploads: UploadSession[]; snapshot: SettingsSnapshot; busy: boolean; visible: boolean;
   onSchedule: (schedule: (string | null)[]) => void; onBusy: (busy: boolean) => void;
-  onSnapshot: (snapshot: SettingsSnapshot, removed: string) => void;
+  onSnapshot: (snapshot: SettingsSnapshot, removed: string, name: string) => void;
   onState?: (state: DayState) => void;
+  onUploaded?: (video: VideoAsset, hour: number) => void;
+  onActivity?: (activity: VideoActivity) => void;
 }) {
   const [state, setState] = useState(initialState), [error, setError] = useState("");
   const { hour: currentHour } = useCurrentKoreanHour();
@@ -23,9 +26,16 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
   const [deleting, setDeleting] = useState(false), [working, setWorking] = useState(false);
   const input = useRef<HTMLInputElement>(null), retryInput = useRef<HTMLInputElement>(null);
   const selectedHour = useRef<number>(0), retryTarget = useRef<string | null>(null);
-  const handlers = useRef({ onSchedule, onBusy, onSnapshot, onState, published: snapshot.settings.daySchedule });
-  useEffect(() => { handlers.current = { onSchedule, onBusy, onSnapshot, onState, published: snapshot.settings.daySchedule }; }, [onSchedule, onBusy, onSnapshot, onState, snapshot.settings.daySchedule]);
+  const assetStates = useRef(new Map(initialState.slots.flatMap(slot => slot.versions.map(asset => [asset.id, asset.state] as const))));
+  const handlers = useRef({ onSchedule, onBusy, onSnapshot, onState, onUploaded, onActivity, published: snapshot.settings.daySchedule });
+  useEffect(() => { handlers.current = { onSchedule, onBusy, onSnapshot, onState, onUploaded, onActivity, published: snapshot.settings.daySchedule }; }, [onSchedule, onBusy, onSnapshot, onState, onUploaded, onActivity, snapshot.settings.daySchedule]);
   const applyState = useCallback((next: DayState) => {
+    for (const slot of next.slots) for (const asset of slot.versions) {
+      if (asset.state === "error" && assetStates.current.get(asset.id) !== "error") {
+        handlers.current.onActivity?.({ name: asset.video.name, phase: "failed" });
+      }
+      assetStates.current.set(asset.id, asset.state);
+    }
     setState(next);
     handlers.current.onState?.(next);
     handlers.current.onSchedule(dayDraftSchedule(next, handlers.current.published));
@@ -38,7 +48,10 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
       applyState(body);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "목록을 불러오지 못했습니다."); }
   }, [applyState]);
-  const uploads = useVideoUploads(initialUploads, () => { void refresh(); }, () => { void refresh(); }, "day");
+  const uploads = useVideoUploads(initialUploads, (video, hour) => {
+    if (hour !== undefined) handlers.current.onUploaded?.(video, hour);
+    void refresh();
+  }, () => { void refresh(); }, "day", activity => handlers.current.onActivity?.(activity));
   useEffect(() => {
     if (!visible) return;
     const tick = () => { if (!document.hidden) void refresh(); };
@@ -54,6 +67,7 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
         body: JSON.stringify(action === "select" ? { action, hour: asset.hour, id: asset.id } : { action, id: asset.id }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "처리하지 못했습니다.");
+      if (action === "retry") handlers.current.onUploaded?.(asset.video, asset.hour);
       applyState(body);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "처리하지 못했습니다."); }
     finally { setWorking(false); }
@@ -66,13 +80,12 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
         body: JSON.stringify({ id: deletion.id, version: snapshot.version, password }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "삭제하지 못했습니다.");
-      handlers.current.onSnapshot(body.snapshot, deletion.id); applyState(body);
+      handlers.current.onSnapshot(body.snapshot, deletion.id, deletion.video.name); applyState(body);
       uploads.forgetVideo(deletion.video.url); setDeletion(null);
     } finally { setDeleting(false); }
   }
   return <div className="day-slots-panel">
     <p className="day-slots-summary" role="status"><span>KST (UTC+09:00)</span><span className="day-worker-status" data-online={state.workerOnline}>{state.workerOnline ? "HLS worker online" : "HLS worker offline"}</span></p>
-    <p className="admin-help">HLS 처리 완료 후 서버의 원본 파일은 자동 삭제됩니다. 원본은 별도로 보관해주세요.</p>
     {!state.workerOnline && <p className="admin-help">HLS 작업자가 연결되지 않았습니다. 서버의 npm run worker 실행 상태를 확인해주세요.</p>}
     <input ref={input} hidden type="file" accept="video/mp4,.mp4" onChange={event => {
       const file = event.target.files?.[0]; if (file) { setError(""); uploads.addFiles([file], selectedHour.current); } event.target.value = "";
@@ -87,18 +100,20 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
         const percent = job ? Math.min(100, Math.floor(job.loaded / job.total * 100)) : asset?.progress ?? 0;
         const size = job?.total ?? asset?.video.size;
         const loop = !!asset?.duration && asset.duration < 3600;
+        const waitingForSave = asset?.state === "ready" && snapshot.settings.daySchedule[slot.hour] !== asset.id;
         const description = asset?.duration ? `원본 ${Math.floor(asset.duration / 60)}분 ${Math.floor(asset.duration % 60)}초 · ${loop ? "60분까지 자동 반복" : asset.duration > 3600 ? "처음 60분 사용" : "60분 재생"}` : undefined;
-        const status = job ? job.phase === "error" ? "Upload failed" : `${job.phase === "queued" ? "Queued" : job.phase === "preparing" ? "Preparing" : job.phase === "saving" ? "Saving" : "Uploading"} ${percent}%`
-          : asset && asset.state !== "ready" ? asset.state === "processing" ? `HLS ${Math.floor(percent)}%` : asset.state === "queued" ? "HLS queued" : "HLS failed" : "";
+        const status = job ? job.phase === "error" ? "Upload failed" : `${job.phase === "queued" ? "Queued" : "Uploading"} ${percent}%`
+          : waitingForSave ? "Uploading 100%" : asset && asset.state !== "ready" ? asset.state === "processing" ? `HLS ${Math.floor(percent)}%` : asset.state === "queued" ? "HLS queued" : "Upload failed" : "";
         return <section className="day-slot" role="listitem" key={slot.hour} data-state={job?.phase ?? asset?.state ?? "empty"} data-current={current}
           aria-current={current ? "time" : undefined} aria-label={hourLabel(slot.hour)}>
           <div className="day-slot-heading"><strong className="day-slot-time" title={current ? "현재 시간대 (KST)" : undefined}>{hourLabel(slot.hour)}</strong></div>
           <div className="day-slot-details">
             <span className="video-file-name" title={job?.name ?? asset?.video.name}>{job?.name ?? asset?.video.name ?? "n/a"}</span>
             {size !== undefined && <VideoMetadata size={size} width={asset?.width} height={asset?.height} duration={asset?.duration}
+              videoUrl={asset?.state === "ready" ? asset.video.url : undefined} day
               durationTitle={description} loop={loop} uploadedAt={asset?.video.uploadedAt} status={status} />}
           </div>
-          {(job || asset?.state === "processing") && <progress value={percent} max="100" aria-label={`${slot.hour}시 진행률`} />}
+          {(job || asset?.state === "processing" || waitingForSave) && <progress value={percent} max="100" aria-label={`${slot.hour}시 진행률`} />}
           {(job?.error || asset?.error) && <p className="upload-file-error">{job?.error || asset?.error}</p>}
           <div className="day-slot-actions">
             {job ? <>
@@ -112,7 +127,9 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
           </div>
           {slot.versions.length > 1 && <details className="day-slot-history"><summary>Versions ({slot.versions.length})</summary>
             {slot.versions.filter(value => value.id !== asset?.id).map(value => <div key={value.id}>
-              <span>{value.video.name} · {value.state}</span>
+              <span><span className="day-slot-file-name">{value.video.name}</span> · {value.state}</span>
+              {value.state === "ready" && <VideoMetadata size={value.video.size} width={value.width} height={value.height} duration={value.duration}
+                uploadedAt={value.video.uploadedAt} videoUrl={value.video.url} day />}
               {value.state === "ready" && <button type="button" disabled={busy} onClick={() => void mutate("select", value)}>Use</button>}
               <button type="button" className="video-delete-button" disabled={busy || value.state === "processing"} onClick={() => setDeletion(value)}>Delete</button>
             </div>)}
