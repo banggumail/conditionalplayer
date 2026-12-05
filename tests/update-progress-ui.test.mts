@@ -42,7 +42,7 @@ test("the update dialog displays stage percentages, retains them offline, and re
     const { default: VersionStatus } = await import(pathToFileURL(join(directory, "status.mjs")).href);
     await act(async () => root.render(createElement(VersionStatus)));
     await act(async () => dom.window.document.querySelector<HTMLButtonElement>(".app-update")!.click());
-    const install = () => [...dom.window.document.querySelectorAll<HTMLButtonElement>("dialog button")].find(button => button.textContent === "Update")!;
+    const install = () => [...dom.window.document.querySelectorAll<HTMLButtonElement>("dialog button")].find(button => button.textContent === "업데이트")!;
     await act(async () => install().click());
     const bar = () => dom.window.document.querySelector<HTMLProgressElement>("dialog progress")!;
     assert.equal(bar().value, 0);

@@ -35,7 +35,7 @@ export function updateSupport() {
   const heartbeat = readUpdateFile<{ token: string; at: number }>("supervisor.json");
   const enabled = process.env.AUTO_UPDATE_ENABLED !== "0" && !!process.env.APP_UPDATE_SUPERVISOR &&
     heartbeat?.token === process.env.APP_UPDATE_SUPERVISOR && Date.now() - heartbeat.at < 15_000;
-  return { enabled, reason: enabled ? null : "자동 업데이트는 npm start로 실행한 운영 서버에서 사용할 수 있습니다. 현재 서버의 실행 설정을 확인해주세요." };
+  return { enabled, reason: enabled ? null : "자동 업데이트를 사용할 수 없습니다. 운영 서버의 실행 설정을 확인해주세요." };
 }
 
 export function queueServerUpdate(baseCommit: string) {
