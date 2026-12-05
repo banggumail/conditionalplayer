@@ -43,7 +43,7 @@ export default function VersionStatus() {
   const [error, setError] = useState("");
   const pending = useRef<string | null>(null);
   const lastCheck = useRef(0);
-  const version = (process.env.APP_BUILD_VERSION || "1.0.0").replace(/^(\d+\.\d+)\.0$/, "$1");
+  const version = process.env.APP_BUILD_VERSION || "1.0.0";
   useEffect(() => {
     const controller = new AbortController();
     try { pending.current = localStorage.getItem(pendingKey); } catch { /* Storage is optional. */ }
