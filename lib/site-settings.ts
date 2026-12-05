@@ -20,10 +20,21 @@ export const videoSchema = z.object({
   mime: z.enum(["video/mp4", "video/webm"]),
   uploadedAt: z.string().datetime().optional(),
 }).strict();
-export const entryTextSchema = z.object({
-  content: z.string().trim().min(1, "텍스트 내용을 입력해주세요.").max(1000, "텍스트는 1,000자 이하로 입력해주세요."),
-  fontSize: z.number().int().min(12, "폰트 크기는 12px 이상으로 설정해주세요.").max(240, "폰트 크기는 240px 이하로 설정해주세요."),
+const entryTextSpanSchema = z.object({
+  text: z.string().min(1).max(1000),
+  bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
 }).strict();
+export const entryTextSchema = z.object({
+  content: z.string().min(1, "텍스트 내용을 입력해주세요.").max(1000, "텍스트는 1,000자 이하로 입력해주세요.")
+    .refine(content => content.trim().length > 0, "텍스트 내용을 입력해주세요."),
+  fontSize: z.number().int().min(12, "폰트 크기는 12px 이상으로 설정해주세요.").max(240, "폰트 크기는 240px 이하로 설정해주세요."),
+  spans: z.array(entryTextSpanSchema).min(1).max(1000).optional(),
+}).strict().superRefine((text, ctx) => {
+  if (text.spans && text.spans.map(span => span.text).join("") !== text.content) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["spans"], message: "텍스트 내용과 서식이 일치하지 않습니다." });
+  }
+});
 export type EntryText = z.infer<typeof entryTextSchema>;
 export const normalVideoConditionSchema = z.object({
   matchMode: z.enum(["always", "all", "any"]),

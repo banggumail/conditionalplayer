@@ -27,7 +27,12 @@ function AudienceEntry({ texts, retry, onStart }: { texts: EntryText[]; retry: b
   return <div className="audience-entry">
     <button type="button" className="audience-entry-text" style={{ fontSize: text.fontSize, "--entry-text-font-size": `${text.fontSize}px` } as CSSProperties}
       onClick={() => { if (index < texts.length - 1) setIndex(index + 1); else onStart(); }}>
-      {text.content}
+      {text.spans ? text.spans.map((span, index) => <span key={index} style={{
+        fontWeight: span.bold ? 700 : undefined,
+        fontStyle: span.italic ? "italic" : undefined,
+        textDecoration: span.underline ? "underline" : undefined,
+        color: span.color,
+      }}>{span.text}</span>) : text.content}
     </button>
   </div>;
 }

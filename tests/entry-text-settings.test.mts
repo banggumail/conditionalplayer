@@ -32,3 +32,17 @@ test("Text Apply only saves entry texts and other section saves retain saved tex
   assert.equal(sectionChanged(saved, draft, "text"), true);
   assert.deepEqual(mergeSettingsSection(saved, draft, "title").entryTexts, saved.entryTexts);
 });
+
+test("selected text formatting validates, retains whitespace, and cannot contain HTML or unsafe CSS", () => {
+  const entry = { content: " first\nsecond ", fontSize: 24, spans: [
+    { text: " first", bold: true, italic: true, underline: true, color: "#CC3300" }, { text: "\nsecond " },
+  ] };
+  const parsed = settingsSchema.parse({ ...DEFAULT_SETTINGS, entryTexts: [entry] });
+  assert.deepEqual(parsed.entryTexts[0], entry);
+  for (const spans of [
+    [{ text: "different" }], [{ text: entry.content, color: "url(javascript:alert(1))" }],
+    [{ text: entry.content, color: "red" }], [{ text: entry.content, onclick: "alert(1)" }],
+    [{ text: entry.content, bold: "true" }],
+  ]) assert.equal(settingsSchema.safeParse({ ...DEFAULT_SETTINGS, entryTexts: [{ ...entry, spans }] }).success, false);
+  assert.deepEqual(mergeSettingsSection(DEFAULT_SETTINGS, parsed, "text").entryTexts, [entry]);
+});

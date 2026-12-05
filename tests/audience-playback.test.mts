@@ -133,6 +133,17 @@ test("audience follows the configured text sequence, starts sound on the final c
     }
     // With no texts, video starts muted and a full-surface click/tap enables sound.
     await act(async () => root.render(null));
+    const formatted: EntryText[] = [{ content: "강조 다음 줄", fontSize: 32, spans: [
+      { text: "강조", bold: true, italic: true, underline: true, color: "#cc3300" }, { text: " 다음 줄" },
+    ] }];
+    await act(async () => root.render(createElement(Audience, { texts: formatted })));
+    assert.equal(button().textContent, "강조 다음 줄");
+    const marked = button().querySelector("span")!;
+    assert.equal(marked.style.fontWeight, "700"); assert.equal(marked.style.fontStyle, "italic");
+    assert.equal(marked.style.textDecoration, "underline"); assert.equal(marked.style.color, "rgb(204, 51, 0)");
+    assert.equal(button().querySelectorAll("span")[1].getAttribute("style"), null);
+    await click();
+    await act(async () => root.render(null));
     const beforeEmpty: number = plays;
     await act(async () => root.render(createElement(Audience, { texts: [] }, createElement(Normal, { src: "/empty-sequence.mp4", label: "No text" }))));
     assert.ok(plays > beforeEmpty, "Empty sequences autoplay muted");

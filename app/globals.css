@@ -176,11 +176,31 @@ html:has(.screen), body:has(.screen) { overflow: hidden; }
 .entry-text-list { display: grid; gap: 12px; margin-top: 12px; }
 .entry-text-item { min-width: 0; margin: 0; padding: 10px; border: 1px solid #808080; }
 .entry-text-item legend { padding: 0 4px; font-size: 14px; }
-.entry-text-item textarea { width: 100%; height: 30px; min-height: 30px; resize: vertical; padding: 6px; font: inherit; font-size: 14px; }
+.entry-text-editor { width: 100%; min-height: 30px; padding: 6px; border: 1px solid #808080; background: #fff; color: #000; font: inherit; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry-text-editor p { margin: 0; min-height: 1em; }
+.admin-shell .entry-text-editor p { word-break: normal; overflow-wrap: anywhere; }
+.entry-text-editor:focus-visible { outline: 2px solid blue; outline-offset: 1px; }
+.entry-text-editor[contenteditable="false"] { opacity: .65; }
+.entry-text-format-options, .entry-text-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.entry-text-toolbar .entry-text-italic { font-style: italic; }
+.entry-text-toolbar .entry-text-underline { text-decoration: underline; }
+.entry-text-divider { color: #404040; padding: 0 3px; user-select: none; }
+.entry-text-color { display: inline-flex; align-items: center; gap: 4px; }
 .admin-shell .entry-text-card button.admin-action-button,
 .admin-shell .entry-text-card button.video-delete-button { width: auto; min-height: 24px; padding: 2px 5px; font-size: 10px !important; flex: none; }
+.admin-shell .entry-text-toolbar button.admin-action-button.entry-text-format-button,
+.admin-shell .entry-text-toolbar button.admin-action-button.entry-text-format-button:hover:enabled {
+  min-width: 26px; width: 26px; max-width: 26px; height: 24px; padding: 2px 3px;
+  justify-content: center; align-items: center; font-size: 14px !important; font-weight: 400 !important;
+  background: var(--entry-text-button-background, #bbbebf); color: #000; box-shadow: none;
+}
+.admin-shell .entry-text-toolbar button.entry-text-format-button[aria-pressed="true"] {
+  --entry-text-button-background: #a0a3a4; border-color: #808080 #fff #fff #808080;
+}
+.entry-text-format-button strong { font-weight: 700; }
 .entry-text-options { flex-wrap: wrap; font-size: 12px; }
 .entry-text-options input { width: 56px; padding: 2px 5px; font-size: 14px; }
+.entry-text-options input[type="color"] { width: 26px; height: 24px; padding: 2px; }
 
 html:has(.admin-shell) { background: var(--admin-page-background, #bbbebf); }
 html:has(.admin-shell)::-webkit-scrollbar { width: 18px; height: 18px; background: var(--admin-page-background, #bbbebf); }
