@@ -1,8 +1,9 @@
 import { AdminError, adminErrorResponse } from "./admin-access";
 import { UploadError } from "./resumable-upload.ts";
+import { UploadSpaceError } from "./upload-space.ts";
 
 export function uploadErrorResponse(error: unknown) {
-  if (error instanceof UploadError) return adminErrorResponse(new AdminError(error.status, error.message));
+  if (error instanceof UploadError || error instanceof UploadSpaceError) return adminErrorResponse(new AdminError(error.status, error.message));
   if (error instanceof SyntaxError || (error instanceof Error && error.message === "EMPTY_UPLOAD")) return adminErrorResponse(new AdminError(400, "업로드 요청을 확인해주세요."));
   if (error instanceof Error && error.message === "UPLOAD_TOO_LARGE") return adminErrorResponse(new AdminError(413, "전송 단위가 너무 큽니다. Retry를 눌러 다시 시도해주세요."));
   const code = (error as NodeJS.ErrnoException)?.code;

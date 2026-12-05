@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { detectVideoType } from "./media.ts";
 import { getDatabase, storagePaths, type StoredVideo } from "./storage.ts";
+import { assertUploadSpace, reservedUploadBytes } from "./upload-space.ts";
 
 // Keep only the current incoming chunk and a 12-byte signature in memory.
 export async function saveVideoUpload(request: Request, name: string) {
@@ -10,6 +11,8 @@ export async function saveVideoUpload(request: Request, name: string) {
   const mime: StoredVideo["mime"] | null = /\.mp4$/i.test(name) ? "video/mp4" : /\.webm$/i.test(name) ? "video/webm" : null;
   if (!mime) throw new Error("INVALID_VIDEO");
   getDatabase();
+  const declared = Number(request.headers.get("Content-Length") || 0);
+  assertUploadSpace(reservedUploadBytes() + (Number.isFinite(declared) && declared > 0 ? declared : 0));
   const filename = `${randomUUID()}.${mime === "video/mp4" ? "mp4" : "webm"}`;
   const path = join(storagePaths().uploadDir, filename), temporaryPath = `${path}.part`;
   const reader = request.body.getReader();
@@ -24,6 +27,7 @@ export async function saveVideoUpload(request: Request, name: string) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!value.length) continue;
+      assertUploadSpace(reservedUploadBytes() + value.byteLength);
       if (prefixLength < prefix.length) {
         const take = Math.min(value.length, prefix.length - prefixLength);
         prefix.set(value.subarray(0, take), prefixLength); prefixLength += take;

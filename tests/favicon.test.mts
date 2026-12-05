@@ -2,12 +2,13 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import sharp from "sharp";
 import { renderFavicon, packIco } from "../lib/favicon-render.ts";
-import { createFavicon, readFavicon, assertFaviconAvailable, FaviconError } from "../lib/favicon-store.ts";
+import { createFavicon, deleteFavicon, readFavicon, assertFaviconAvailable, FaviconError } from "../lib/favicon-store.ts";
 import { EMPTY_FAVICON_URL, FAVICON_MAX_BYTES, FAVICON_FILES, faviconLinks } from "../lib/favicon-protocol.ts";
-import { closeDatabase } from "../lib/storage.ts";
+import { closeDatabase, getDatabase, readSettingsRow } from "../lib/storage.ts";
 import { DEFAULT_SETTINGS } from "../lib/site-settings.ts";
 import { getSiteSettings, saveSiteSettings } from "../lib/settings-store.ts";
 import { mergeSettingsSection } from "../lib/settings-sections.ts";
@@ -20,6 +21,41 @@ after(async () => {
   if (previous.data === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = previous.data;
   if (previous.uploads === undefined) delete process.env.UPLOAD_DIR; else process.env.UPLOAD_DIR = previous.uploads;
   await rm(root, { recursive: true, force: true });
+});
+
+test("Delete clears the applied favicon from the database and removes applied and draft files while preserving unrelated data", async () => {
+  const icon = async (color: string) => createFavicon(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="${color}"/></svg>`), `${color}.svg`);
+  const currentIcon = await icon("#00ff00"), draftIcon = await icon("#0000ff"), otherIcon = await icon("#ffff00");
+  const initial = await getSiteSettings();
+  const saved = (await saveSiteSettings({ ...initial.settings, favicon: currentIcon }, initial.version))!;
+  const deleted = deleteFavicon(draftIcon.id, saved.version, saved);
+  assert.equal(deleted.settings.favicon, null);
+  assert.equal(deleted.settings.title, saved.settings.title);
+  assert.equal(deleted.version, saved.version + 1);
+  assert.equal(JSON.parse(readSettingsRow()!.config).favicon, null);
+  for (const removed of [currentIcon, draftIcon]) {
+    assert.equal(existsSync(join(process.env.UPLOAD_DIR!, "favicons", removed.id)), false);
+    await assert.rejects(readFavicon(removed.id, "32.png"), error => error instanceof FaviconError && error.status === 404);
+  }
+  assert.ok((await readFavicon(otherIcon.id, "32.png")).length);
+  closeDatabase();
+  assert.equal((await getSiteSettings()).settings.favicon, null);
+  assert.equal(deleteFavicon(draftIcon.id, deleted.version, deleted).version, deleted.version);
+});
+
+test("stale versions and database failures preserve favicon settings and restore moved files", async () => {
+  const icon = await createFavicon(await source().png().toBuffer(), "preserved.png");
+  const current = await getSiteSettings();
+  const saved = (await saveSiteSettings({ ...current.settings, favicon: icon }, current.version))!;
+  assert.throws(() => deleteFavicon(icon.id, saved.version - 1, saved), error => error instanceof FaviconError && error.status === 409);
+  assertFaviconAvailable(icon);
+  getDatabase().exec("CREATE TRIGGER fail_favicon_delete BEFORE UPDATE ON site_settings BEGIN SELECT RAISE(ABORT,'test failure'); END;");
+  try { assert.throws(() => deleteFavicon(icon.id, saved.version, saved), /test failure/); }
+  finally { getDatabase().exec("DROP TRIGGER fail_favicon_delete"); }
+  assertFaviconAvailable(icon);
+  assert.equal((await getSiteSettings()).settings.favicon!.id, icon.id);
+  assert.throws(() => deleteFavicon("../outside", saved.version, saved), error => error instanceof FaviconError && error.status === 400);
+  deleteFavicon(icon.id, saved.version, saved);
 });
 const source = () => sharp({ create: { width: 120, height: 60, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } } });
 
@@ -66,7 +102,7 @@ test("isolated conversion stores only immutable icon outputs and Apply changes o
   const duplicate = await createFavicon(await source().png().toBuffer(), "again.png");
   assert.equal(duplicate.id, icon.id);
   assert.equal(faviconLinks(icon).find(link => link.rel === "icon")!.sizes, "32x32");
-  const original = (await saveSiteSettings({ ...DEFAULT_SETTINGS, video: null }, 0))!;
+  const original = (await saveSiteSettings({ ...DEFAULT_SETTINGS, video: null }, (await getSiteSettings()).version))!;
   const draft = { ...original.settings, favicon: icon, title: "unsaved", backgroundColor: "invalid" };
   const saved = (await saveSiteSettings(mergeSettingsSection(original.settings, draft, "favicon"), original.version))!;
   assert.equal(saved.settings.title, original.settings.title); assert.equal(saved.settings.backgroundColor, original.settings.backgroundColor);

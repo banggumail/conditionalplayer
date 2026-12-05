@@ -28,6 +28,8 @@ for (const failure of [null, "build", "boot"] as const) test(`production launche
     writeFileSync(join(root, ".gitignore"), "data/\nuploads/\nnode_modules/\n.next/\n.env.local\n.update-backup/\n");
     writeFileSync(join(root, "scripts/setup.mjs"), "import {fileURLToPath} from 'node:url'; export const projectRoot=fileURLToPath(new URL('../',import.meta.url)); export function setup(){};");
     writeFileSync(join(root, "lib/storage.ts"), "export function closeDatabase(){};");
+    writeFileSync(join(root, "lib/storage-maintenance.ts"), "import {appendFileSync} from 'node:fs'; export const MAINTENANCE_INTERVAL_MS=100; export function runStorageMaintenance(){appendFileSync('data/maintenance-runs.txt',(process.env.APP_UPDATE_TRIAL||'normal')+'\\n');return null;}");
+    copyFileSync(new URL("../lib/update-log.ts", import.meta.url), join(root, "lib/update-log.ts"));
     writeFileSync(join(root, "scripts/hls-worker.mjs"), "setInterval(()=>{},1000);process.on('SIGTERM',()=>process.exit(0));");
     writeFileSync(join(root, "version.txt"), "old");
     git("init", "-b", "main"); git("config", "user.name", "Test"); git("config", "user.email", "test@example.invalid");
@@ -96,6 +98,9 @@ else{if(process.env.FIXTURE_FAIL==='1')process.exit(1);mkdirSync('.next',{recurs
     const response = await waitFor(async () => { const r = await fetch(`http://127.0.0.1:${port}/api/settings`); return r.ok && await r.json(); });
     assert.equal(response.settings.title, fail ? "old" : "new");
     assert.equal(readFileSync(join(root, "uploads/video.mp4"), "utf8"), "media");
+    const maintenanceRuns = readFileSync(join(root, "data/maintenance-runs.txt"), "utf8").trim().split("\n");
+    assert.ok(maintenanceRuns.length >= 2, "Maintenance must run at startup and on its recurring timer");
+    assert.ok(maintenanceRuns.every(run => run === "normal"), "Trial startups must not perform destructive maintenance before update health checks");
   } finally {
     if (child && child.exitCode === null) {
       child.kill("SIGTERM");

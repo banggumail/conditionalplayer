@@ -18,7 +18,7 @@ import LocationSelector from "./location-selector";
 import { useAdminScrollbar } from "./use-admin-scrollbar";
 import { mergeSettingsSection, sectionChanged, sectionValues, type SettingsSection } from "@/lib/settings-sections";
 import { useVideoUploads, type UploadJob } from "./use-video-uploads";
-import type { UploadSession } from "@/lib/upload-protocol";
+import { UPLOAD_RETENTION_DAYS, type UploadSession } from "@/lib/upload-protocol";
 import EntryTextSettings from "./entry-text-settings";
 import FaviconSettings from "./favicon-settings";
 import { useFavicon } from "../use-favicon";
@@ -181,6 +181,20 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
     finally { setDeletingVideo(null); }
   }
 
+  async function deleteFavicon(password: string) {
+    if (busy) throw new Error("다른 저장 작업이 끝난 후 다시 삭제해주세요.");
+    if (!draft.favicon) throw new Error("삭제할 Favicon이 없습니다. 화면을 새로고침해주세요.");
+    setSaving("favicon"); clearFeedback("favicon");
+    try {
+      const response = await fetch("/api/admin/favicon", { method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: draft.favicon.id, version: saved.version, password }) });
+      const body = await response.json() as SettingsSnapshot & { error?: string; cleanupWarning?: string };
+      if (!response.ok) throw new Error(body.error || "Favicon을 삭제하지 못했습니다.");
+      setSaved(body); setDraft(current => ({ ...current, favicon: null }));
+      if (body.cleanupWarning) showError("favicon", body.cleanupWarning);
+    } finally { setSaving(null); }
+  }
+
   async function save(section: SettingsSection, event?: React.SyntheticEvent, overrides: Partial<SiteSettings> = {}) {
     event?.preventDefault();
     if (busy) return;
@@ -303,7 +317,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
 
             <div className="appearance-row">
               <FaviconSettings icon={draft.favicon} disabled={busy} onChange={favicon => change({ favicon })} onBusy={setFaviconBusy}
-                onDelete={() => save("favicon", undefined, { favicon: null })}
+                onDelete={deleteFavicon}
                 actions={<form onSubmit={event => void save("favicon", event)}>{sectionActions("favicon", "Favicon")}</form>} />
               <form className="admin-card color-card" aria-labelledby="background-heading" onSubmit={event => void save("colors", event)}>
                 <h2 id="background-heading">Color</h2>
@@ -446,6 +460,7 @@ export default function AdminPanel({ initialSnapshot, initialVideos, initialUplo
                   onSchedule={updateDaySchedule} onBusy={setDayBusy} onSnapshot={updateDaySnapshot} onState={setDayState} />
                 <p className="admin-help">비어 있는 시간대에는 배경만 표시됩니다.</p>
               </section>
+              <p className="admin-help">* 중단된 업로드의 임시 파일과 기록은 마지막 활동 후 {UPLOAD_RETENTION_DAYS}일이 지나면 자동 삭제됩니다.</p>
               {saving === "video" && <p className="admin-notice" role="status">영상 변경사항을 자동 저장하는 중입니다.</p>}
               {errors.video && <div>
                 <p className="admin-error" role="alert">{errors.video}</p>

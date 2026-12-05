@@ -6,7 +6,7 @@ import PasswordDeleteButton from "./password-delete-button";
 
 export default function FaviconSettings({ icon, disabled, onChange, onDelete, onBusy, actions }: {
   icon: FaviconAsset | null; disabled: boolean; onChange: (icon: FaviconAsset) => void;
-  onDelete: () => Promise<void>; onBusy: (busy: boolean) => void; actions: ReactNode;
+  onDelete: (password: string) => Promise<void>; onBusy: (busy: boolean) => void; actions: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null), controller = useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false), [error, setError] = useState("");
@@ -38,8 +38,8 @@ export default function FaviconSettings({ icon, disabled, onChange, onDelete, on
       </div>
       <div className="favicon-controls">
         <button className="video-upload-button admin-action-button" type="button" disabled={disabled || uploading} onClick={() => input.current?.click()}>{uploading ? "Rendering…" : "Upload"}</button>
-        <PasswordDeleteButton title="Delete favicon" description="등록된 Favicon을 삭제합니다." disabled={disabled || uploading || !icon} aria-label="Delete favicon"
-          onDelete={async () => { setError(""); await onDelete(); }} />
+        <PasswordDeleteButton title="Delete favicon" description="등록된 Favicon과 이미지 파일을 삭제합니다." verify={false} disabled={disabled || uploading || !icon} aria-label="Delete favicon"
+          onDelete={async password => { setError(""); await onDelete(password); }} />
         {actions}
         {icon && <p className="favicon-file-name" title={icon.name}>{icon.name}</p>}
       </div>

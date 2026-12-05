@@ -4,6 +4,7 @@ import { join, dirname } from "node:path";
 import { dayDirectory, dayRow, DayError, type DayRow } from "./day-store.ts";
 import { getDatabase, storagePaths } from "./storage.ts";
 import type { HlsSegment } from "./day-protocol.ts";
+import { assertUploadSpace, reservedUploadBytes } from "./upload-space.ts";
 
 type Probe = { format?: { duration?: string; format_name?: string }; streams?: Array<{
   codec_type?: string; codec_name?: string; width?: number; height?: number; pix_fmt?: string;
@@ -49,9 +50,12 @@ export function parseHlsSegments(text: string): HlsSegment[] {
 function execute(binary: string, args: string[], signal: AbortSignal, onProgress?: (text: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"], signal });
-    let stdout = "";
+    let stdout = "", progressError: unknown;
     child.stdout.on("data", data => {
-      if (onProgress) onProgress(String(data));
+      if (onProgress) {
+        try { onProgress(String(data)); }
+        catch (error) { progressError = error; child.kill("SIGTERM"); }
+      }
       else {
         stdout += String(data);
         if (stdout.length > 1_000_000) child.kill("SIGTERM");
@@ -61,7 +65,7 @@ function execute(binary: string, args: string[], signal: AbortSignal, onProgress
     child.stderr.on("data", () => {});
     child.on("error", error => reject((error as NodeJS.ErrnoException).code === "ENOENT"
       ? new Error("서버에 FFmpeg/ffprobe가 없습니다. 설치 경로를 확인해주세요.") : error));
-    child.on("close", code => code === 0 ? resolve(stdout) : reject(new Error("영상 검사 또는 HLS 분할에 실패했습니다. H.264/AAC 형식과 원본 손상 여부를 확인해주세요.")));
+    child.on("close", code => progressError ? reject(progressError) : code === 0 ? resolve(stdout) : reject(new Error("영상 검사 또는 HLS 분할에 실패했습니다. H.264/AAC 형식과 원본 손상 여부를 확인해주세요.")));
   });
 }
 
@@ -86,6 +90,9 @@ export async function processDayJob(job: DayRow, owner: string, signal: AbortSig
   try {
     const info = validateDayProbe(JSON.parse(await execute(process.env.FFPROBE_PATH || "ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", source], signal)));
     signal.throwIfAborted();
+    // Repeating a short clip to one hour can create much more data than the source file.
+    const expectedBytes = Math.ceil((await stat(source)).size * 3600 / info.duration * 1.2) + 16 * 1024 * 1024;
+    assertUploadSpace(reservedUploadBytes() + expectedBytes);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     // Other stale work directories belong to a previous lease and cannot be published.
     for (const entry of await readdir(dirname(target))) if (entry.startsWith(`${job.id}.work-`)) await rm(join(dirname(target), entry), { recursive: true, force: true });
@@ -99,6 +106,7 @@ export async function processDayJob(job: DayRow, owner: string, signal: AbortSig
       const elapsed = text.match(/out_time_us=(\d+)/)?.[1];
       if (elapsed && Date.now() - lastProgress >= 1000) {
         lastProgress = Date.now();
+        assertUploadSpace(reservedUploadBytes());
         getDatabase().prepare("UPDATE day_assets SET progress=?,updated_at=? WHERE id=? AND owner=? AND state='processing'")
           .run(Math.min(99, Number(elapsed) / 1_000_000 / 36), Date.now(), job.id, owner);
       }

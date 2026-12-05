@@ -6,6 +6,7 @@ import { detectVideoType } from "./media.ts";
 import { findVideo, getDatabase, storagePaths } from "./storage.ts";
 import { UPLOAD_CHUNK_BYTES, type UploadSession } from "./upload-protocol.ts";
 import { registerDayUpload } from "./day-store.ts";
+import { assertUploadSpace, reservedUploadBytes } from "./upload-space.ts";
 
 export class UploadError extends Error {
   status: number;
@@ -38,17 +39,30 @@ export function createUploadSession(input: { name: string; size: number; lastMod
   if (!mime) throw new UploadError(415, "MP4 또는 WebM 영상 파일을 선택해주세요.");
   if (input.dayHour !== undefined && (!Number.isInteger(input.dayHour) || input.dayHour < 0 || input.dayHour > 23 || mime !== "video/mp4")) throw new UploadError(415, "24시간 슬롯에는 MP4 파일만 업로드할 수 있습니다.");
   const db = getDatabase();
-  db.prepare("INSERT INTO video_upload_sessions(id,name,mime,size,last_modified,fingerprint,offset,state,updated_at,day_hour) VALUES(?,?,?,?,?,?,0,'uploading',?,?) ON CONFLICT(fingerprint) DO NOTHING")
-    .run(randomUUID(), input.name, mime, input.size, input.lastModified, input.fingerprint, new Date().toISOString(), input.dayHour ?? null);
-  const value = db.prepare("SELECT * FROM video_upload_sessions WHERE fingerprint=?").get(input.fingerprint) as Row;
-  if (value.name !== input.name || value.size !== input.size || value.last_modified !== input.lastModified || value.mime !== mime || value.day_hour !== (input.dayHour ?? null)) {
-    throw new UploadError(409, "다른 파일의 업로드 기록입니다. 원래 파일을 선택해주세요.");
-  }
-  if (value.state === "complete" && value.day_hour !== null) {
-    const stored = findVideo(filename(value));
-    if (stored) registerDayUpload(value.id, value.day_hour, stored);
-  }
-  return snapshot(value);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("INSERT INTO video_upload_sessions(id,name,mime,size,last_modified,fingerprint,offset,state,updated_at,day_hour) VALUES(?,?,?,?,?,?,0,'uploading',?,?) ON CONFLICT(fingerprint) DO NOTHING")
+      .run(randomUUID(), input.name, mime, input.size, input.lastModified, input.fingerprint, new Date().toISOString(), input.dayHour ?? null);
+    const value = db.prepare("SELECT * FROM video_upload_sessions WHERE fingerprint=?").get(input.fingerprint) as Row;
+    if (value.name !== input.name || value.size !== input.size || value.last_modified !== input.lastModified || value.mime !== mime || value.day_hour !== (input.dayHour ?? null)) {
+      throw new UploadError(409, "다른 파일의 업로드 기록입니다. 원래 파일을 선택해주세요.");
+    }
+    if (value.state !== "complete") {
+      assertUploadSpace(reservedUploadBytes());
+      db.prepare("UPDATE video_upload_sessions SET updated_at=? WHERE id=?").run(new Date().toISOString(), value.id);
+    }
+    if (value.state === "complete" && value.day_hour !== null) {
+      const stored = findVideo(filename(value));
+      if (stored) registerDayUpload(value.id, value.day_hour, stored);
+    }
+    const result = snapshot(value);
+    db.exec("COMMIT"); return result;
+  } catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
+export function touchUploadSession(id: string) {
+  row(id);
+  getDatabase().prepare("UPDATE video_upload_sessions SET updated_at=? WHERE id=? AND state='uploading'").run(new Date().toISOString(), id);
 }
 
 export function appendUploadChunk(id: string, offset: number, bytes: Uint8Array, checksum: string): UploadSession {
@@ -60,6 +74,7 @@ export function appendUploadChunk(id: string, offset: number, bytes: Uint8Array,
     const value = row(id); originalOffset = value.offset; partial = paths(value).partial;
     if (value.state !== "uploading" || value.offset !== offset) throw new UploadError(409, "서버의 저장 위치가 변경되었습니다. Retry를 눌러 이어서 업로드해주세요.");
     if (offset + bytes.length > value.size) throw new UploadError(400, "원본 파일보다 많은 데이터가 전송되었습니다.");
+    assertUploadSpace(reservedUploadBytes());
     if (!offset && detectVideoType(bytes.subarray(0, 12)) !== value.mime) throw new UploadError(415, "파일 내용이 MP4 또는 WebM 형식과 일치하지 않습니다.");
     if (existsSync(partial) && !lstatSync(partial).isFile()) throw new UploadError(400, "업로드 저장 경로가 올바르지 않습니다.");
     fd = openSync(partial, existsSync(partial) ? "r+" : "wx", 0o600);
@@ -97,12 +112,19 @@ async function finalize(id: string): Promise<UploadSession> {
   if (value.offset !== value.size) throw new UploadError(409, "전송이 끝나지 않았습니다. Retry를 눌러 이어서 업로드해주세요.");
   // Recover a rename interrupted before its database transaction committed.
   if (!existsSync(target.partial) && existsSync(target.final) && !findVideo(filename(value))) renameSync(target.final, target.partial);
-  getDatabase().prepare("UPDATE video_upload_sessions SET state='finalizing' WHERE id=?").run(id);
+  getDatabase().prepare("UPDATE video_upload_sessions SET state='finalizing',updated_at=? WHERE id=?").run(new Date().toISOString(), id);
   try {
     const file = lstatSync(target.partial);
     if (!file.isFile() || file.size !== value.size) throw new UploadError(409, "임시 파일의 크기가 올바르지 않습니다. Stop 후 다시 업로드해주세요.");
     const hash = createHash("sha256");
-    for await (const chunk of createReadStream(target.partial)) { row(id); hash.update(chunk); }
+    let heartbeat = Date.now();
+    for await (const chunk of createReadStream(target.partial)) {
+      row(id); hash.update(chunk);
+      if (Date.now() - heartbeat >= 30_000) {
+        heartbeat = Date.now();
+        getDatabase().prepare("UPDATE video_upload_sessions SET updated_at=? WHERE id=? AND state='finalizing'").run(new Date(heartbeat).toISOString(), id);
+      }
+    }
     const digest = hash.digest("hex"), db = getDatabase();
     db.exec("BEGIN IMMEDIATE"); let renamed = false;
     try {

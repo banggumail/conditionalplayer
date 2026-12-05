@@ -1,5 +1,5 @@
 import { assertAdmin, assertSameOrigin, AdminError } from "@/lib/admin-access";
-import { appendUploadChunk, completeUploadSession, getUploadSession, removePendingSession, UploadError } from "@/lib/resumable-upload";
+import { appendUploadChunk, completeUploadSession, getUploadSession, removePendingSession, touchUploadSession, UploadError } from "@/lib/resumable-upload";
 import { UPLOAD_CHUNK_BYTES } from "@/lib/upload-protocol";
 import { readUpload } from "@/lib/media.ts";
 import { uploadErrorResponse } from "@/lib/upload-api";
@@ -18,7 +18,7 @@ export async function PATCH(request: Request, context: Context) {
     const offset = Number(offsetHeader);
     if (!offsetHeader || !/^\d+$/.test(offsetHeader) || !Number.isSafeInteger(offset) || !/^[a-f0-9]{64}$/.test(checksum)) throw new AdminError(400, "전송 위치와 체크섬을 확인해주세요.");
     const { id } = await context.params;
-    getUploadSession(id);
+    touchUploadSession(id);
     const bytes = await readUpload(request, UPLOAD_CHUNK_BYTES);
     return json(appendUploadChunk(id, offset, bytes, checksum));
   } catch (error) { return uploadErrorResponse(error); }

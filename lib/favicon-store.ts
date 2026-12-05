@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, renameSync, rmSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { storagePaths } from "./storage.ts";
+import { getDatabase, readSettingsRow, storagePaths, writeSettingsRow } from "./storage.ts";
+import type { SettingsSnapshot } from "./site-settings.ts";
 import { FAVICON_FILES, FAVICON_MAX_BYTES, type FaviconAsset, type FaviconFile } from "./favicon-protocol.ts";
 
 export class FaviconError extends Error {
@@ -74,4 +75,38 @@ export async function readFavicon(id: string, file: string) {
     if (!lstatSync(path).isFile() || lstatSync(path).isSymbolicLink()) throw new Error("INVALID_FILE");
     return await readFile(path);
   } catch { throw new FaviconError(404, "아이콘이 없습니다."); }
+}
+
+export function deleteFavicon(id: string, version: number, snapshot: SettingsSnapshot): SettingsSnapshot & { cleanupWarning?: string } {
+  const targets = [...new Set([id, ...(snapshot.settings.favicon ? [snapshot.settings.favicon.id] : [])])].map(directory);
+  const db = getDatabase(), moved: [string, string][] = [];
+  let next = snapshot;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if ((readSettingsRow()?.version ?? 0) !== version || snapshot.version !== version) throw new FaviconError(409, "다른 창에서 설정이 변경되었습니다. 새로고침 후 다시 삭제해주세요.");
+    const parent = join(storagePaths().uploadDir, "favicons");
+    if (existsSync(parent) && lstatSync(parent).isSymbolicLink()) throw new FaviconError(400, "Favicon 저장 경로를 확인해주세요.");
+    for (const target of targets) {
+      if (!existsSync(target)) continue;
+      if (lstatSync(target).isSymbolicLink() || !lstatSync(target).isDirectory()) throw new FaviconError(400, "Favicon 저장 경로를 확인해주세요.");
+      const temporary = `${target}.delete-${randomUUID()}`;
+      renameSync(target, temporary); moved.push([target, temporary]);
+    }
+    if (snapshot.settings.favicon) {
+      const settings = { ...snapshot.settings, favicon: null };
+      const saved = writeSettingsRow(JSON.stringify(settings), version)!;
+      next = { settings, version: saved.version, updatedAt: saved.updated_at };
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    for (const [target, temporary] of moved.reverse()) renameSync(temporary, target);
+    throw error;
+  }
+  let cleanupWarning: string | undefined;
+  for (const [, temporary] of moved) {
+    try { rmSync(temporary, { recursive: true, force: true }); }
+    catch { cleanupWarning = "설정에서 Favicon을 삭제했지만 일부 이미지 파일을 정리하지 못했습니다. 서버의 파일 권한을 확인해주세요."; }
+  }
+  return { ...next, ...(cleanupWarning ? { cleanupWarning } : {}) };
 }

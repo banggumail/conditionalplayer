@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { existsSync, appendFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, unlinkSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { setup, projectRoot } from './setup.mjs';
@@ -9,6 +9,8 @@ import { closeDatabase } from '../lib/storage.ts';
 import { readUpdateFile, readUpdateJob, writeUpdateFile, updateDirectory, updateInProgress, reportUpdate } from '../lib/server-update.ts';
 import { commandRunner, performUpdate, recoverUpdate } from './update-engine.mjs';
 import { startUpdateStatusServer } from './update-status-server.mjs';
+import { runStorageMaintenance, MAINTENANCE_INTERVAL_MS } from '../lib/storage-maintenance.ts';
+import { appendUpdateLog } from '../lib/update-log.ts';
 
 const command = process.argv[2];
 if (!['dev', 'start'].includes(command)) throw new Error('Expected dev or start.');
@@ -28,7 +30,7 @@ const token = automatic ? randomUUID() : '';
 if (automatic) process.env.APP_UPDATE_SUPERVISOR = token;
 else delete process.env.APP_UPDATE_SUPERVISOR;
 const require = createRequire(import.meta.url);
-let next, worker, candidate, workerRestart, statusServer, stopping = false, updating = false, polling = false, timer;
+let next, worker, candidate, workerRestart, statusServer, stopping = false, updating = false, polling = false, timer, maintenanceTimer;
 process.once('exit', () => { next?.kill('SIGKILL'); worker?.kill('SIGKILL'); candidate?.kill('SIGTERM'); });
 const commands = new AbortController();
 function report(id, phase, message, progress) { reportUpdate(id, phase, message, progress); }
@@ -77,12 +79,12 @@ function startCandidate() {
   candidate.once('error', () => {});
 }
 async function shutdown(code = 0) {
-  stopping = true; clearInterval(timer);
+  stopping = true; clearInterval(timer); clearInterval(maintenanceTimer);
   await stopServices(); await closeStatusServer(); process.exit(code);
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   if (updating) {
-    stopping = true; commands.abort(); clearInterval(timer); void stopServices().then(closeStatusServer).then(() => process.exit(1));
+    stopping = true; commands.abort(); clearInterval(timer); clearInterval(maintenanceTimer); void stopServices().then(closeStatusServer).then(() => process.exit(1));
   } else void shutdown();
 });
 
@@ -119,19 +121,28 @@ async function poll() {
     updating = true;
     mkdirSync(updateDirectory(), { recursive: true, mode: 0o700 });
     const log = join(updateDirectory(), `${request.id}.log`);
-    const run = commandRunner(projectRoot, bytes => appendFileSync(log, bytes, { mode: 0o600 }), commands.signal);
+    const run = commandRunner(projectRoot, bytes => appendUpdateLog(log, bytes), commands.signal);
     const result = await performUpdate({ root: projectRoot, dataDir: process.env.DATA_DIR || 'data',
       repository: process.env.GITHUB_REPOSITORY || 'banggumail/conditionalplayer', branch: process.env.GITHUB_BRANCH || 'main',
       baseCommit: request.baseCommit, run, stop: () => showUpdateStatus(request.baseCommit),
       start: async () => { await closeStatusServer(); startCandidate(); }, healthy,
       report: (phase, message, progress) => report(request.id, phase, message, progress) });
-    if (result.error) appendFileSync(log, `\n${result.error.message}\n`, { mode: 0o600 });
+    if (result.error) appendUpdateLog(log, `\n${result.error.message}\n`);
     if (result.restart) { await stopServices(); await closeStatusServer(); process.exit(75); }
     updating = false;
   } catch (error) {
     console.error('Automatic update failed:', error.message);
     if (updating) { await stopServices(); await closeStatusServer(); process.exit(1); }
   } finally { polling = false; }
+}
+
+function maintainStorage() {
+  if (trial || stopping || updating) return;
+  try {
+    const result = runStorageMaintenance();
+    if (result && Object.values(result).some(value => Object.values(value).some(count => count > 0))) console.log('Storage maintenance:', JSON.stringify(result));
+  } catch { console.error('Storage maintenance could not finish; it will retry at the next scheduled run.'); }
+  finally { closeDatabase(); }
 }
 
 if (automatic) {
@@ -146,5 +157,10 @@ if (automatic) {
     }
     void poll();
   }, 1000);
+}
+if (!trial) {
+  maintainStorage();
+  maintenanceTimer = setInterval(maintainStorage, MAINTENANCE_INTERVAL_MS);
+  maintenanceTimer.unref();
 }
 startServices();
