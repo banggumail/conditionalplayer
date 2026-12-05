@@ -48,6 +48,29 @@ test("rain, snow, mixed precipitation, and dry conditions remain distinct", () =
   }
 });
 
+test("clear and cloudy weather rules use current sky data and never override precipitation", () => {
+  const clear = settings({ rules: [{ type: "precipitation", value: "clear" }] });
+  const cloudy = settings({ rules: [{ type: "precipitation", value: "cloudy" }] });
+  const current = { ...weather(10), skyForecastAt: new Date(now).toISOString() };
+  for (const [sky, expectedClear, expectedCloudy] of [["clear", true, false], ["cloudy", false, true], ["overcast", false, true]] as const) {
+    const observation = { ...current, sky };
+    assert.equal(shouldPlay(clear, observation, now), expectedClear);
+    assert.equal(shouldPlay(cloudy, observation, now), expectedCloudy);
+    for (const precipitationType of [1, 2, 3, 5, 6, 7]) {
+      const precipitation = { ...observation, precipitationType, snowing: [3, 7].includes(precipitationType) };
+      assert.equal(shouldPlay(clear, precipitation, now), false);
+      assert.equal(shouldPlay(cloudy, precipitation, now), false);
+    }
+    const staleSky = { ...observation, skyForecastAt: new Date(now - 2 * 60 * 60_000).toISOString() };
+    assert.equal(shouldPlay(clear, staleSky, now), false);
+    assert.equal(shouldPlay(cloudy, staleSky, now), false);
+  }
+  assert.equal(shouldPlay(clear, weather(10), now), false);
+  assert.equal(shouldPlay(cloudy, weather(10), now), false);
+  assert.equal(settingsSchema.safeParse(clear).success, true);
+  assert.equal(settingsSchema.safeParse(cloudy).success, true);
+});
+
 test("missing weather falls back to 24/7, while disabling Condition always plays the selected source", () => {
   const snow = weather(0, 3);
   assert.equal(shouldPlay(settings(), snow, now), true);

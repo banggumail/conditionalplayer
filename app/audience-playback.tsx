@@ -32,12 +32,14 @@ function AudienceEntry({ texts, retry, onStart }: { texts: EntryText[]; retry: b
   </div>;
 }
 
-export default function AudiencePlayback({ texts, children, muted = false, muteBeforeInteraction = true }: {
-  texts: EntryText[]; children: ReactNode; muted?: boolean; muteBeforeInteraction?: boolean;
+export default function AudiencePlayback({ texts, landingText, landingFontSize = 14, children, muted = false, muteBeforeInteraction = true }: {
+  texts: EntryText[]; landingText?: string; landingFontSize?: number; children: ReactNode; muted?: boolean; muteBeforeInteraction?: boolean;
 }) {
+  const [landingDismissed, setLandingDismissed] = useState(false);
+  const showLanding = !!landingText && !landingDismissed;
   const video = useRef<HTMLVideoElement>(null);
-  const allowed = useRef(texts.length === 0);
-  const previousCount = useRef(texts.length);
+  const allowed = useRef(texts.length === 0 && !showLanding);
+  const previousEntry = useRef({ count: texts.length, landing: showLanding });
   const start = useRef<(() => void) | null>(null);
   const completedNormal = useRef(new Map<string, number>());
   const [playing, setPlaying] = useState(false);
@@ -53,16 +55,16 @@ export default function AudiencePlayback({ texts, children, muted = false, muteB
   const session = useMemo(() => ({ video, allowed, start, blocked, completedNormal }), [blocked]);
 
   useEffect(() => {
-    if (previousCount.current === texts.length) return;
-    previousCount.current = texts.length;
+    if (previousEntry.current.count === texts.length && previousEntry.current.landing === showLanding) return;
+    previousEntry.current = { count: texts.length, landing: showLanding };
     if (playing) return;
-    allowed.current = texts.length === 0;
-    if (texts.length) video.current?.pause();
+    allowed.current = texts.length === 0 && !showLanding;
+    if (texts.length || showLanding) video.current?.pause();
     else {
       if (video.current) video.current.muted = muteBeforeInteraction || muted;
       start.current?.();
     }
-  }, [texts.length, playing, muted, muteBeforeInteraction]);
+  }, [texts.length, showLanding, playing, muted, muteBeforeInteraction]);
 
   function enter() {
     allowed.current = true;
@@ -82,6 +84,12 @@ export default function AudiencePlayback({ texts, children, muted = false, muteB
       onError={event => { event.currentTarget.dataset.playing = "false"; event.currentTarget.dataset.held = "false"; }}
       onContextMenu={event => event.preventDefault()} />
     {children}
-    {!playing && <AudienceEntry key={JSON.stringify(texts)} texts={texts} retry={retry} onStart={enter} />}
+    {!playing && (showLanding ? <div className="audience-entry audience-landing">
+      <button type="button" className="audience-entry-text" aria-label={`${landingText} 클릭하여 계속`}
+        style={{ fontSize: landingFontSize, "--entry-text-font-size": `${landingFontSize}px` } as CSSProperties}
+        onClick={() => { setLandingDismissed(true); if (!texts.length) enter(); }}>
+        <span aria-live="polite">{landingText}</span>
+      </button>
+    </div> : <AudienceEntry key={JSON.stringify(texts)} texts={texts} retry={retry} onStart={enter} />)}
   </PlaybackContext.Provider>;
 }

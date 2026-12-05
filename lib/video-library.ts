@@ -75,9 +75,18 @@ export function deleteLibraryVideo(url: string, expectedVersion: number, snapsho
     const selected = snapshot.settings.video && localVideo(snapshot.settings.video.url)?.path === local.path;
     const normalVideoLoops = Object.fromEntries(Object.entries(snapshot.settings.normalVideoLoops)
       .filter(([videoUrl]) => localVideo(videoUrl)?.path !== local.path));
+    const normalVideos = snapshot.settings.normalVideos.filter(video => localVideo(video.url)?.path !== local.path);
+    const normalVideoConditions = Object.fromEntries(Object.entries(snapshot.settings.normalVideoConditions)
+      .filter(([videoUrl]) => localVideo(videoUrl)?.path !== local.path));
+    const normalPlaybackConditions = snapshot.settings.normalPlaybackConditions?.map(condition =>
+      condition.video && localVideo(condition.video.url)?.path === local.path ? { ...condition, video: null } : condition) ?? null;
     let next = snapshot;
-    if (selected || Object.keys(normalVideoLoops).length !== Object.keys(snapshot.settings.normalVideoLoops).length) {
-      const settings = { ...snapshot.settings, video: selected ? null : snapshot.settings.video, normalVideoLoops };
+    if (selected || normalVideos.length !== snapshot.settings.normalVideos.length ||
+      JSON.stringify(normalPlaybackConditions) !== JSON.stringify(snapshot.settings.normalPlaybackConditions) ||
+      Object.keys(normalVideoConditions).length !== Object.keys(snapshot.settings.normalVideoConditions).length ||
+      Object.keys(normalVideoLoops).length !== Object.keys(snapshot.settings.normalVideoLoops).length) {
+      const settings = { ...snapshot.settings, video: selected ? normalVideos[0] ?? null : snapshot.settings.video,
+        normalVideos, normalVideoConditions, normalVideoLoops, normalPlaybackConditions };
       const row = writeSettingsRow(JSON.stringify(settings), version)!;
       next = { settings, version: row.version, updatedAt: row.updated_at };
     }

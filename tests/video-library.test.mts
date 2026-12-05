@@ -115,3 +115,52 @@ test("per-video Loop flags persist and deleting a video removes only its own fla
   assert.equal(removed.settings.video, null);
   assert.deepEqual(removed.settings.normalVideoLoops, {});
 });
+
+test("multiple selections persist, validate every file, and deletion preserves the remaining selections and conditions", async () => {
+  const first = await saveVideo(bytes, "snow.mp4", "video/mp4"), second = await saveVideo(bytes, "rain.mp4", "video/mp4");
+  const initial = await getSiteSettings();
+  const settings = { ...initial.settings, video: first, normalVideos: [first, second], normalVideoConditions: {
+    [first.url]: { matchMode: "all" as const, rules: [{ type: "precipitation" as const, value: "snow" as const }] },
+    [second.url]: { matchMode: "all" as const, rules: [{ type: "precipitation" as const, value: "rain" as const }] },
+  } };
+  const saved = (await saveSiteSettings(settings, initial.version))!;
+  closeDatabase();
+  assert.deepEqual((await getSiteSettings()).settings.normalVideos, [first, second]);
+  assert.deepEqual((await getSiteSettings()).settings.normalVideoConditions, settings.normalVideoConditions);
+  const deleted = deleteLibraryVideo(first.url, saved.version, saved);
+  assert.deepEqual(deleted.settings.video, second);
+  assert.deepEqual(deleted.settings.normalVideos, [second]);
+  assert.deepEqual(deleted.settings.normalVideoConditions, { [second.url]: settings.normalVideoConditions[second.url] });
+  await assert.rejects(saveSiteSettings({ ...deleted.settings, normalVideos: [second, first] }, deleted.version), hasStatus(400));
+  const removed = deleteLibraryVideo(second.url, deleted.version, deleted);
+  assert.equal(removed.settings.video, null);
+  assert.deepEqual(removed.settings.normalVideos, []);
+  assert.deepEqual(removed.settings.normalVideoConditions, {});
+});
+
+test("condition/video pairs persist and deleting a target clears only that pair's video", async () => {
+  const first = await saveVideo(bytes, "snow-condition.mp4", "video/mp4"), second = await saveVideo(bytes, "rain-condition.mp4", "video/mp4");
+  const initial = await getSiteSettings();
+  const settings = { ...initial.settings, normalPlaybackConditions: [
+    { rule: { type: "precipitation" as const, value: "snow" as const }, video: first },
+    { rule: { type: "precipitation" as const, value: "rain" as const }, video: second },
+  ] };
+  const saved = (await saveSiteSettings(settings, initial.version))!;
+  closeDatabase();
+  assert.deepEqual((await getSiteSettings()).settings.normalPlaybackConditions, settings.normalPlaybackConditions);
+  const deleted = deleteLibraryVideo(first.url, saved.version, saved);
+  assert.deepEqual(deleted.settings.normalPlaybackConditions, [
+    { ...settings.normalPlaybackConditions[0], video: null }, settings.normalPlaybackConditions[1],
+  ]);
+  assert.deepEqual((await getSiteSettings()).settings.normalPlaybackConditions, deleted.settings.normalPlaybackConditions);
+  await assert.rejects(saveSiteSettings(settings, deleted.version), hasStatus(400));
+});
+
+test("a condition targeting 24/7 persists without requiring a Normal video", async () => {
+  const initial = await getSiteSettings();
+  const normalPlaybackConditions = [{ rule: { type: "precipitation" as const, value: "rain" as const }, source: "day" as const, video: null }];
+  const saved = (await saveSiteSettings({ ...initial.settings, video: null, normalVideos: [], normalVideoConditions: {}, normalPlaybackConditions }, initial.version))!;
+  closeDatabase();
+  assert.deepEqual((await getSiteSettings()).settings.normalPlaybackConditions, normalPlaybackConditions);
+  assert.equal((await getSiteSettings()).version, saved.version);
+});

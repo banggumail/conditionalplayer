@@ -11,10 +11,11 @@ import DeleteVideoDialog from "./delete-video-dialog";
 import VideoMetadata from "./video-metadata";
 import { useCurrentKoreanHour } from "../use-server-clock";
 
-export default function DaySlots({ initialState, initialUploads, snapshot, busy, visible, onSchedule, onBusy, onSnapshot }: {
+export default function DaySlots({ initialState, initialUploads, snapshot, busy, visible, onSchedule, onBusy, onSnapshot, onState }: {
   initialState: DayState; initialUploads: UploadSession[]; snapshot: SettingsSnapshot; busy: boolean; visible: boolean;
   onSchedule: (schedule: (string | null)[]) => void; onBusy: (busy: boolean) => void;
   onSnapshot: (snapshot: SettingsSnapshot, removed: string) => void;
+  onState?: (state: DayState) => void;
 }) {
   const [state, setState] = useState(initialState), [error, setError] = useState("");
   const { hour: currentHour } = useCurrentKoreanHour();
@@ -22,10 +23,11 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
   const [deleting, setDeleting] = useState(false), [working, setWorking] = useState(false);
   const input = useRef<HTMLInputElement>(null), retryInput = useRef<HTMLInputElement>(null);
   const selectedHour = useRef<number>(0), retryTarget = useRef<string | null>(null);
-  const handlers = useRef({ onSchedule, onBusy, onSnapshot, published: snapshot.settings.daySchedule });
-  useEffect(() => { handlers.current = { onSchedule, onBusy, onSnapshot, published: snapshot.settings.daySchedule }; }, [onSchedule, onBusy, onSnapshot, snapshot.settings.daySchedule]);
+  const handlers = useRef({ onSchedule, onBusy, onSnapshot, onState, published: snapshot.settings.daySchedule });
+  useEffect(() => { handlers.current = { onSchedule, onBusy, onSnapshot, onState, published: snapshot.settings.daySchedule }; }, [onSchedule, onBusy, onSnapshot, onState, snapshot.settings.daySchedule]);
   const applyState = useCallback((next: DayState) => {
     setState(next);
+    handlers.current.onState?.(next);
     handlers.current.onSchedule(dayDraftSchedule(next, handlers.current.published));
   }, []);
   const refresh = useCallback(async () => {

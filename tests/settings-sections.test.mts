@@ -12,6 +12,34 @@ test("saving Title excludes invalid or unsaved edits from other sections", () =>
   assert.equal(settingsSchema.safeParse(candidate).success, true);
 });
 
+test("older settings keep their existing color on Main and Admin until changed separately", () => {
+  const legacy = { ...DEFAULT_SETTINGS, backgroundColor: "#123456" } as Partial<typeof DEFAULT_SETTINGS>;
+  delete legacy.adminBackgroundColor;
+  const migrated = settingsSchema.parse(legacy);
+  assert.equal(migrated.backgroundColor, "#123456");
+  assert.equal(migrated.adminBackgroundColor, "#123456");
+  const split = settingsSchema.parse({ ...migrated, adminBackgroundColor: "#654321" });
+  assert.equal(split.backgroundColor, "#123456");
+  assert.equal(split.adminBackgroundColor, "#654321");
+  for (const adminBackgroundColor of ["red", "#fff", "", null]) {
+    assert.equal(settingsSchema.safeParse({ ...migrated, adminBackgroundColor }).success, false);
+  }
+});
+
+test("Color Apply saves Main and Admin together while preserving unrelated drafts", () => {
+  const saved = structuredClone(DEFAULT_SETTINGS);
+  const draft = { ...saved, backgroundColor: "#123456", adminBackgroundColor: "#654321", title: "Unsaved", rules: [] };
+  const colors = mergeSettingsSection(saved, draft, "colors");
+  assert.deepEqual(colors, { ...saved, backgroundColor: "#123456", adminBackgroundColor: "#654321" });
+  assert.equal(settingsSchema.safeParse(colors).success, true);
+  const afterSave = mergeSettingsSection(draft, colors, "colors");
+  assert.equal(afterSave.title, "Unsaved");
+  assert.deepEqual(afterSave.rules, []);
+  assert.equal(sectionChanged(colors, afterSave, "colors"), false);
+  assert.equal(sectionChanged(saved, { ...saved, backgroundColor: "#123456" }, "colors"), true);
+  assert.equal(sectionChanged(saved, { ...saved, adminBackgroundColor: "#654321" }, "colors"), true);
+});
+
 test("updating the saved section preserves drafts in other sections", () => {
   const saved = structuredClone(DEFAULT_SETTINGS);
   const draft = { ...saved, title: "  새 제목  ", backgroundColor: "#123456", video: null };
@@ -22,7 +50,7 @@ test("updating the saved section preserves drafts in other sections", () => {
   assert.equal(nextDraft.video, null);
   assert.equal(sectionChanged(response, nextDraft, "title"), false);
   assert.equal(sectionChanged(response, nextDraft, "background"), true);
-  assert.equal(sectionChanged(response, nextDraft, "video"), true);
+  assert.equal(sectionChanged(response, nextDraft, "playback"), true);
 });
 
 test("Normal Apply excludes unready or incompatible 24/7 drafts and keeps those drafts after saving", () => {
@@ -30,7 +58,8 @@ test("Normal Apply excludes unready or incompatible 24/7 drafts and keeps those 
   const draft = { ...saved, video: { ...saved.video!, name: "normal-1080.mp4", url: "https://example.com/normal-1080.mp4" }, daySchedule: Array(24).fill("unpublished") };
   const normal = mergeSettingsSection(saved, draft, "normalVideo");
   assert.deepEqual(normal.daySchedule, saved.daySchedule);
-  assert.deepEqual(normal.video, draft.video);
+  assert.deepEqual(normal.video, saved.video);
+  assert.deepEqual(mergeSettingsSection(saved, draft, "playback").video, draft.video);
   assert.equal(settingsSchema.safeParse(normal).success, true);
   const afterSave = mergeSettingsSection(draft, normal, "normalVideo");
   assert.deepEqual(afterSave.daySchedule, draft.daySchedule);

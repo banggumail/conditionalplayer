@@ -1,19 +1,22 @@
 import type { SiteSettings } from "./site-settings.ts";
 
-export type SettingsSection = "title" | "text" | "video" | "normalVideo" | "background" | "noise" | "favicon" | "location" | "playback";
+export type SettingsSection = "title" | "landing" | "text" | "video" | "normalVideo" | "background" | "colors" | "noise" | "favicon" | "location" | "playback";
 
 export function sectionValues(settings: SiteSettings, section: SettingsSection) {
   switch (section) {
+    case "landing": return { landingPageEnabled: settings.landingPageEnabled, landingFontSize: settings.landingFontSize };
     case "text": return { entryTexts: settings.entryTexts };
     case "title": return { title: settings.title };
-    case "video": return { video: settings.video, daySchedule: settings.daySchedule, normalVideoLoops: settings.normalVideoLoops };
-    case "normalVideo": return { video: settings.video, normalVideoLoops: settings.normalVideoLoops };
+    case "video": return { daySchedule: settings.daySchedule, normalVideoLoops: settings.normalVideoLoops };
+    case "normalVideo": return { normalVideoLoops: settings.normalVideoLoops };
     case "background": return { backgroundColor: settings.backgroundColor };
+    case "colors": return { backgroundColor: settings.backgroundColor, adminBackgroundColor: settings.adminBackgroundColor };
     case "noise": return { noiseOpacity: settings.noiseOpacity };
     case "favicon": return { favicon: settings.favicon };
     case "location": return { location: settings.location };
     case "playback": return { matchMode: settings.matchMode, rules: settings.rules, weatherEnabled: settings.weatherEnabled,
-      playbackSources: settings.playbackSources, conditionSource: settings.conditionSource };
+      video: settings.video, normalVideos: settings.normalVideos, normalVideoConditions: settings.normalVideoConditions, normalPlaybackConditions: settings.normalPlaybackConditions,
+      playbackSources: settings.playbackSources, conditionSource: settings.conditionSource, defaultPlaybackSource: settings.defaultPlaybackSource, alwaysEnabled: settings.alwaysEnabled };
   }
 }
 

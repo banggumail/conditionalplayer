@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import { transpileModule, JsxEmit, ModuleKind, ScriptTarget } from "typescript";
 import { act, createElement } from "react";
 import { DEFAULT_ENTRY_TEXTS, DEFAULT_SETTINGS, type EntryText } from "../lib/site-settings.ts";
+import { MAX_AGE_MS, type WeatherState } from "../lib/seoul-weather.ts";
 
 test("audience follows the configured text sequence, starts sound on the final click, and retains permission across media changes", async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -53,6 +54,7 @@ test("audience follows the configured text sequence, starts sound on the final c
     const previewSource = (await readFile("app/admin/browser-preview.tsx", "utf8"))
       .replace('"@/lib/site-settings.ts"', JSON.stringify(pathToFileURL(resolve("lib/site-settings.ts")).href))
       .replace('"@/lib/favicon-protocol"', JSON.stringify(pathToFileURL(resolve("lib/favicon-protocol.ts")).href))
+      .replace('"@/lib/landing-weather"', JSON.stringify(pathToFileURL(resolve("lib/landing-weather.ts")).href))
       .replace('"next/image"', '"./preview-stub.mjs"')
       .replace('"./day-preview"', '"./preview-stub.mjs"')
       .replace('"../normal-video"', '"./normal-video.mjs"')
@@ -210,9 +212,9 @@ test("audience follows the configured text sequence, starts sound on the final c
     await act(async () => root.render(createElement(Normal, { src: "/preview.mp4", label: "Preview" })));
     assert.equal(dom.window.document.querySelector("video")!.muted, true);
     assert.equal(dom.window.document.querySelector("button"), null);
-    const previewSettings = { ...structuredClone(DEFAULT_SETTINGS), weatherEnabled: false, playbackSources: { normal: true, day: false },
+    const previewSettings = { ...structuredClone(DEFAULT_SETTINGS), landingPageEnabled: false, weatherEnabled: false, playbackSources: { normal: true, day: false },
       entryTexts: [{ content: "Preview first", fontSize: 48 }, { content: "Preview last", fontSize: 72 }] };
-    const renderPreview = () => root.render(createElement(BrowserPreview, { settings: previewSettings, weather: null,
+    const renderPreview = (weather: WeatherState | null = null) => root.render(createElement(BrowserPreview, { settings: previewSettings, weather,
       onVideoReady: () => {}, onVideoError: () => {} }));
     const entryButton = () => dom.window.document.querySelector<HTMLButtonElement>(".browser-page-preview .audience-entry-text")!;
     await act(async () => renderPreview());
@@ -283,6 +285,119 @@ test("audience follows the configured text sequence, starts sound on the final c
     assert.equal(plays, beforePreviewEnd);
     await act(async () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="Refresh preview"]')!.click());
     assert.ok(plays > beforePreviewEnd, "Preview Refresh restarts one-shot playback");
+
+    const firstSelected = previewSettings.video!;
+    const fallback = { ...firstSelected, url: "https://example.com/fallback.mp4", name: "fallback.mp4" };
+    previewSettings.normalVideos = [firstSelected, fallback];
+    previewSettings.normalVideoConditions = { [firstSelected.url]: { matchMode: "all", rules: [{ type: "precipitation", value: "snow" }] } };
+    await act(async () => renderPreview());
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), fallback.url,
+      "Preview selects the eligible video rather than the legacy single selection");
+    previewSettings.normalVideoConditions[fallback.url] = { matchMode: "any", rules: [{ type: "precipitation", value: "rain" }] };
+    await act(async () => renderPreview());
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), null,
+      "Preview clears the media when no selected video matches");
+    previewSettings.normalVideos = [];
+    previewSettings.normalVideoConditions = {};
+
+    previewSettings.normalPlaybackConditions = [
+      { rule: { type: "precipitation", value: "snow" }, video: firstSelected },
+      { rule: { type: "precipitation", value: "rain" }, video: fallback },
+    ];
+    previewSettings.weatherEnabled = true;
+    const observed = Date.now() - 60_000;
+    const currentWeather: WeatherState = { source: "KMA", location: previewSettings.location.name, temperatureC: 10,
+      precipitationType: 1, snowing: false, observedAt: new Date(observed).toISOString(), expiresAt: new Date(observed + MAX_AGE_MS).toISOString() };
+    await act(async () => renderPreview(currentWeather));
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), fallback.url,
+      "Condition-to-video preview plays the rain target despite the old global snow rule");
+    await act(async () => renderPreview({ ...currentWeather, precipitationType: 3, snowing: true }));
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), firstSelected.url);
+    await act(async () => renderPreview({ ...currentWeather, precipitationType: 0 }));
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), null);
+    previewSettings.normalPlaybackConditions[1].source = "day";
+    await act(async () => renderPreview(currentWeather));
+    assert.equal(dom.window.document.querySelector<HTMLElement>(".browser-page-preview")!.dataset.playbackSource, "day",
+      "A matching condition can switch the preview to 24/7");
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), null, "Switching to 24/7 clears the Normal source");
+    previewSettings.normalPlaybackConditions[1].source = "normal";
+    await act(async () => renderPreview(currentWeather));
+    assert.equal(dom.window.document.querySelector("video")!.getAttribute("src"), fallback.url);
+    previewSettings.normalPlaybackConditions = null;
+    previewSettings.weatherEnabled = false;
+
+    // Landing waits for a click, updates in place, and is not replayed by weather refreshes.
+    await act(async () => root.render(null));
+    const beforeLanding: number = plays;
+    const renderLanding = (landingText: string | undefined, texts = DEFAULT_ENTRY_TEXTS, landingFontSize = 14) => root.render(
+      createElement(Audience, { texts, landingText, landingFontSize }, createElement(Normal, { src: "/landing.mp4", label: "Landing" })));
+    await act(async () => renderLanding("날씨 정보를 불러오는 중입니다."));
+    assert.equal(button().textContent, "날씨 정보를 불러오는 중입니다.");
+    assert.equal(button().style.fontSize, "14px");
+    assert.equal(plays, beforeLanding);
+    await act(async () => renderLanding("지금 서울에는 비가 내립니다.", DEFAULT_ENTRY_TEXTS, 48));
+    assert.equal(button().textContent, "지금 서울에는 비가 내립니다.");
+    assert.equal(button().style.fontSize, "48px");
+    assert.equal(button().style.getPropertyValue("--entry-text-font-size"), "48px");
+    await click();
+    assert.equal(button().textContent, "text 1");
+    await click();
+    assert.equal(button().textContent, "text 2");
+    await act(async () => renderLanding("지금 서울은 맑습니다."));
+    assert.equal(button().textContent, "text 2", "Weather refresh must not restart the entry sequence");
+    await click();
+    assert.equal(dom.window.document.querySelector(".audience-entry"), null);
+    assert.ok(plays > beforeLanding);
+    await act(async () => root.render(null));
+    const beforeLandingOnly: number = plays;
+    await act(async () => renderLanding("지금 서울에는 눈이 내립니다.", []));
+    assert.equal(plays, beforeLandingOnly, "Landing also gates playback when Text is empty");
+    playedInClick = false;
+    await click();
+    assert.ok(playedInClick, "Landing-only entry unlocks sound synchronously");
+    assert.equal(dom.window.document.querySelector("video")!.muted, false);
+    await act(async () => root.render(null));
+    await act(async () => renderLanding("날씨 정보를 불러올 수 없습니다."));
+    await act(async () => renderLanding(undefined));
+    assert.equal(button().textContent, "text 1", "Off removes the weather entry");
+    previewSettings.landingPageEnabled = true;
+    previewSettings.landingFontSize = 64;
+    await act(async () => renderPreview());
+    assert.equal(entryButton().style.fontSize, "64px", "Preview uses the landing font setting");
+    previewSettings.landingFontSize = 96;
+    await act(async () => renderPreview());
+    assert.equal(entryButton().style.getPropertyValue("--entry-text-font-size"), "96px", "Draft size changes update Preview immediately");
+
+    const mobileButton = () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="Mobile preview"]')!;
+    const pcButton = () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="PC preview"]')!;
+    assert.equal(pcButton().getAttribute("aria-pressed"), "true");
+    const pcAspectRatio = dom.window.document.querySelector<HTMLElement>(".browser-preview-frame")!.style.aspectRatio;
+    await act(async () => mobileButton().click());
+    assert.equal(mobileButton().getAttribute("aria-pressed"), "true");
+    assert.equal(pcButton().getAttribute("aria-pressed"), "false");
+    assert.equal(dom.window.document.querySelector(".browser-preview-frame"), null);
+    assert.equal(dom.window.document.querySelector<HTMLElement>(".mobile-preview-stage")!.style.aspectRatio, pcAspectRatio,
+      "PC and Mobile reserve the same preview height for any panel width");
+    const screens = () => Array.from(dom.window.document.querySelectorAll<HTMLElement>(".safari-screen"));
+    assert.deepEqual(screens().map(screen => [screen.dataset.screenWidth, screen.dataset.screenHeight]), [["390", "844"], ["844", "390"]]);
+    for (const screen of screens()) {
+      assert.ok(screen.querySelector(".safari-address-bar"));
+      assert.equal(screen.querySelector<HTMLElement>(".audience-entry-text")!.style.fontSize, "96px");
+    }
+    const mobileEntries = () => Array.from(dom.window.document.querySelectorAll<HTMLButtonElement>(".safari-screen .audience-entry-text"));
+    await act(async () => mobileEntries()[0].click());
+    assert.equal(mobileEntries().length, 1, "Portrait and landscape entries can be inspected independently");
+    await act(async () => mobileEntries()[0].click());
+    const mobileVideos = () => screens().map(screen => screen.querySelector("video")!);
+    if (soundButton().getAttribute("aria-pressed") === "false") await act(async () => soundButton().click());
+    assert.equal(mobileVideos()[0].muted, false);
+    assert.equal(mobileVideos()[1].muted, true, "Landscape stays muted to avoid duplicate audio");
+    await act(async () => dom.window.document.querySelector<HTMLButtonElement>('button[aria-label="Refresh preview"]')!.click());
+    assert.equal(mobileEntries().length, 2, "Refresh resets both mobile entry screens");
+    await act(async () => pcButton().click());
+    assert.equal(screens().length, 0);
+    assert.ok(dom.window.document.querySelector(".browser-preview-frame"));
+    assert.equal(dom.window.document.querySelectorAll("video").length, 1, "Switching back removes both mobile media elements");
   } finally {
     await act(async () => root.unmount());
     dom.window.close(); await rm(directory, { recursive: true, force: true });

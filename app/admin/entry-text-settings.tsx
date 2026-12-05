@@ -15,7 +15,7 @@ export default function EntryTextSettings({ texts, disabled, onChange, onSubmit,
     <div className="entry-text-heading">
       <h2 id="entry-text-heading">Text</h2>
       <button type="button" className="admin-action-button" disabled={disabled} aria-label="Add text"
-        onClick={() => onChange([...texts, { content: `text ${texts.length + 1}`, fontSize: 18 }])}>Add</button>
+        onClick={() => onChange([...texts, { content: `text ${texts.length + 1}`, fontSize: 14 }])}>Add</button>
     </div>
     <div className="entry-text-list">
       {texts.map((text, index) => <fieldset className="entry-text-item" key={index} disabled={disabled}>

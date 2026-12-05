@@ -52,7 +52,7 @@ test("Text editor adds numbered entries, edits content and size independently, a
       size.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
     });
     assert.deepEqual(draft[1], { content: "나만의 두 번째 문구", fontSize: 64 });
-    assert.deepEqual(draft[0], { content: "text 1", fontSize: 18 });
+    assert.deepEqual(draft[0], { content: "text 1", fontSize: 14 });
     await act(async () => dom.window.document.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
     assert.deepEqual(submitted, draft);
     await act(async () => findButton("Delete Text 2").click());
@@ -67,7 +67,7 @@ test("Text editor adds numbered entries, edits content and size independently, a
     await act(async () => dom.window.document.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
     assert.deepEqual(submitted, [], "The empty sequence can be applied");
     await act(async () => findButton("Add text").click());
-    assert.deepEqual(draft, [{ content: "text 1", fontSize: 18 }]);
+    assert.deepEqual(draft, [{ content: "text 1", fontSize: 14 }]);
   } finally {
     await act(async () => root.unmount());
     dom.window.close(); await rm(directory, { recursive: true, force: true });

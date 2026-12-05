@@ -2,12 +2,13 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { type WeatherState } from "@/lib/seoul-weather.ts";
-import { playbackSource, settingsSchema, type SettingsSnapshot } from "@/lib/site-settings.ts";
+import { playbackSource, selectedNormalVideo, settingsSchema, type SettingsSnapshot } from "@/lib/site-settings.ts";
 import { useFavicon } from "./use-favicon";
 import AudiencePlayback from "./audience-playback";
 import DayVideo from "./day-video";
 import NormalVideo from "./normal-video";
 import { usePlaybackWeather } from "./use-playback-weather";
+import { landingWeatherMessage } from "@/lib/landing-weather";
 
 const SETTINGS_POLL_MS = 10_000;
 
@@ -18,12 +19,14 @@ export default function SnowVideo({ initialSnapshot, initialWeather }: {
   const settings = snapshot.settings;
   useFavicon(settings.favicon);
   const { weather: conditions, status: weatherStatus } = usePlaybackWeather({ location: settings.location,
-    enabled: settings.weatherEnabled && (settings.playbackSources.normal || settings.playbackSources.day), initialWeather });
+    enabled: settings.landingPageEnabled || (settings.weatherEnabled && (settings.playbackSources.normal || settings.playbackSources.day)) ||
+      (settings.playbackSources.normal && Object.values(settings.normalVideoConditions).some(condition => condition.matchMode !== "always")), initialWeather });
   const source = playbackSource(settings, conditions);
+  const normalVideo = selectedNormalVideo(settings, conditions);
   const [mediaError, setMediaError] = useState<string | null>(null);
-  const sourceKey = source === "normal" ? `normal:${settings.video?.url ?? ""}` : source === "day" ? `day:${settings.daySchedule.join(".")}` : "background";
+  const sourceKey = source === "normal" ? `normal:${normalVideo?.url ?? ""}` : source === "day" ? `day:${settings.daySchedule.join(".")}` : "background";
   const message = mediaError === sourceKey ? "영상을 불러올 수 없습니다. 잠시 후 다시 시도해주세요."
-    : source === "normal" ? settings.video ? "선택된 Normal 영상을 재생합니다." : "Normal 영상이 선택되지 않아 배경을 표시합니다."
+    : source === "normal" ? normalVideo ? "선택된 Normal 영상을 재생합니다." : "선택된 영상이 없거나 영상별 조건을 충족하지 않아 배경을 표시합니다."
     : source === "day" ? "현재 시간대의 24/7 영상을 재생합니다. 해당 시간대에 영상이 없으면 배경을 표시합니다." : "재생 조건에 따라 배경을 표시합니다.";
   const temperatureStatus = !settings.playbackSources.normal && !settings.playbackSources.day ? "재생 대상이 선택되지 않았습니다." : !settings.weatherEnabled ? "날씨 조건을 적용하지 않습니다."
     : weatherStatus === "loading" ? "기온을 확인하고 있습니다." : "기온을 불러올 수 없습니다.";
@@ -70,8 +73,9 @@ export default function SnowVideo({ initialSnapshot, initialWeather }: {
           timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
         }).format(new Date(conditions.observedAt))} 관측</p>}
       </header>
-      <AudiencePlayback texts={settings.entryTexts}>
-      {source === "normal" ? settings.video && <NormalVideo key={settings.video.url} src={settings.video.url} loop={settings.normalVideoLoops[settings.video.url] ?? true}
+      <AudiencePlayback texts={settings.entryTexts} landingFontSize={settings.landingFontSize}
+        landingText={settings.landingPageEnabled ? landingWeatherMessage(conditions, weatherStatus === "loading") : undefined}>
+      {source === "normal" ? normalVideo && <NormalVideo key={normalVideo.url} src={normalVideo.url} loop={settings.normalVideoLoops[normalVideo.url] ?? true}
         label="선택된 Normal 영상" onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />
         : source === "day" && <DayVideo schedule={settings.daySchedule} enabled onReady={() => setMediaError(null)} onError={() => setMediaError(sourceKey)} />}
       </AudiencePlayback>

@@ -23,6 +23,8 @@ export async function saveSiteSettings(settings: SiteSettings, version: number):
   db.exec("BEGIN IMMEDIATE");
   try {
     assertVideoAvailable(settings.video);
+    for (const video of settings.normalVideos) assertVideoAvailable(video);
+    for (const condition of settings.normalPlaybackConditions ?? []) assertVideoAvailable(condition.video);
     assertFaviconAvailable(settings.favicon);
     if (settings.daySchedule.some(Boolean)) readyDayAssets(settings.daySchedule);
     const row = writeSettingsRow(JSON.stringify(settings), version);

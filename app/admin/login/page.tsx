@@ -9,5 +9,5 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await isAdmin()) redirect("/admin");
   const snapshot = await getSiteSettings();
   const params = await searchParams;
-  return <LoginForm backgroundColor={snapshot.settings.backgroundColor} accountUpdated={params.accountUpdated === "1"} />;
+  return <LoginForm backgroundColor={snapshot.settings.adminBackgroundColor} accountUpdated={params.accountUpdated === "1"} />;
 }

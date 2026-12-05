@@ -146,7 +146,7 @@ test("Normal and 24/7 can be saved together, partial schedules work, and publish
   getDatabase().prepare("UPDATE day_assets SET width=1920,height=1080 WHERE id=?").run(ids[1]);
   const incompatibleDraft = { ...original.settings, video: normalVideo, daySchedule: ids };
   await assert.rejects(saveSiteSettings(mergeSettingsSection(original.settings, incompatibleDraft, "video"), original.version), /24\/7/);
-  original = (await saveSiteSettings(mergeSettingsSection(original.settings, incompatibleDraft, "normalVideo"), original.version))!;
+  original = (await saveSiteSettings(mergeSettingsSection(original.settings, incompatibleDraft, "playback"), original.version))!;
   assert.equal(original.settings.video!.url, normalVideo.url);
   assert.deepEqual(original.settings.daySchedule, partialSchedule);
   getDatabase().prepare("UPDATE day_assets SET width=?,height=? WHERE id=?").run(source.width, source.height, ids[1]);
