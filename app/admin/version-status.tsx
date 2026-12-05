@@ -57,6 +57,7 @@ export default function VersionStatus() {
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
   const [previewStep, setPreviewStep] = useState(-1);
+  const [attemptId, setAttemptId] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
   const lastCheck = useRef(0);
   const version = process.env.APP_BUILD_VERSION || "1.0.0";
@@ -65,7 +66,7 @@ export default function VersionStatus() {
     if (preview) return;
     const controller = new AbortController();
     try { pending.current = localStorage.getItem(pendingKey); } catch { /* Storage is optional. */ }
-    if (pending.current) { setWaiting(true); setOpen(true); }
+    if (pending.current) { setAttemptId(pending.current); setWaiting(true); setOpen(true); }
     let running = false;
     async function refresh() {
       if (running || (document.hidden && !pending.current) || (!pending.current && Date.now() - lastCheck.current < 300_000)) return;
@@ -83,7 +84,7 @@ export default function VersionStatus() {
           if (controller.signal.aborted) return;
           setUpdate(current => next.status === "unavailable" && current ? { ...current, ...next, status: current.status } : next);
           if (active(next.job)) {
-            pending.current = next.job!.id; setWaiting(true);
+            pending.current = next.job!.id; setAttemptId(next.job!.id); setWaiting(true);
             try { localStorage.setItem(pendingKey, next.job!.id); } catch { /* Optional. */ }
           } else if (next.job?.id === pending.current) {
             pending.current = null; setWaiting(false);
@@ -115,12 +116,13 @@ export default function VersionStatus() {
   async function install() {
     if (starting || waiting) return;
     setStarting(true); setError("");
+    setAttemptId(null);
     setUpdate(current => current ? { ...current, job: null } : current);
     try {
       const response = await fetch("/api/admin/updates", { method: "POST", signal: AbortSignal.timeout(15_000) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "업데이트를 시작하지 못했습니다.");
-      pending.current = result.job.id; setWaiting(true);
+      pending.current = result.job.id; setAttemptId(result.job.id); setWaiting(true);
       setUpdate(current => current ? { ...current, job: result.job } : current);
       try { localStorage.setItem(pendingKey, result.job.id); } catch { /* Optional. */ }
     } catch (failure) { setError(failure instanceof Error ? failure.message : "서버 연결을 확인해주세요."); }
@@ -129,11 +131,14 @@ export default function VersionStatus() {
 
   const previewJob: UpdateJob | null = previewStep < 0 ? null : { id: "preview", ...previewSteps[previewStep], updatedAt: 0 };
   const busy = starting || waiting || (preview && previewStep >= 0);
+  // Server status retains the last job across restarts. Terminal history belongs
+  // in the dialog only when this client is following that specific attempt.
+  const currentJob = update?.job && (active(update.job) || update.job.id === attemptId) ? update.job : null;
   return <>
     <span className="app-version">Version {version}
-      {(preview || update?.status === "available" || busy) && <button type="button" className="app-update" onClick={() => { setError(""); setOpen(true); }}>{busy ? "Updating…" : preview ? "Preview Update" : "Update"}</button>}
+      {(preview || update?.status === "available" || busy) && <button type="button" className="app-update" onClick={() => { setError(""); if (!busy) setAttemptId(null); setOpen(true); }}>{busy ? "Updating…" : preview ? "Preview Update" : "Update"}</button>}
     </span>
-    {open && <UpdateDialog busy={busy} job={preview ? previewJob : update?.job ?? null} error={error} enabled={preview || (update?.automatic.enabled ?? false)}
+    {open && <UpdateDialog busy={busy} job={preview ? previewJob : currentJob} error={error} enabled={preview || (update?.automatic.enabled ?? false)}
       latestVersion={preview ? version : update?.latestVersion}
       notesUrl={update?.notesUrl || "https://github.com/banggumail/conditionalplayer/blob/main/CHANGELOG.md"}
       reason={preview ? null : update?.automatic.reason} onClose={() => { setOpen(false); setPreviewStep(-1); }}

@@ -1,6 +1,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
+import fs, { existsSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -8,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeDatabase, getDatabase, findVideo, saveVideo, readSettingsRow } from "../lib/storage.ts";
 import { createUploadSession, appendUploadChunk, completeUploadSession } from "../lib/resumable-upload.ts";
 import { dayRow, dayDirectory, getDayState, dayPlaylist, readyDayAssets, registerDayUpload, deleteDayAsset, DayError } from "../lib/day-store.ts";
-import { acquireWorker, claimDayJob, processDayJob, validateDayProbe, parseHlsSegments } from "../lib/day-hls.ts";
+import { acquireWorker, claimDayJob, processDayJob, validateDayProbe, parseHlsSegments, pruneReadyDaySources } from "../lib/day-hls.ts";
 import { listVideoLibrary, deleteLibraryVideo } from "../lib/video-library.ts";
 import { DEFAULT_SETTINGS } from "../lib/site-settings.ts";
 import { getSiteSettings, saveSiteSettings } from "../lib/settings-store.ts";
@@ -76,6 +78,7 @@ test("real one-hour H.264 upload is durably queued and stream-copied to HLS at i
   assert.equal(result.width, 160); assert.equal(result.height, 90);
   const segments = parseHlsSegments(await readFile(join(dayDirectory(session.id), "index.m3u8"), "utf8"));
   assert.equal(segments.length, 600);
+  assert.equal(existsSync(join(process.env.UPLOAD_DIR!, `${session.id}.mp4`)), false, "Only the source file is removed after HLS is ready");
   assert.equal(findVideo(`${session.id}.mp4`)!.sha256, hash);
   assert.equal(getDayState().slots[0].asset!.video.uploadedAt, findVideo(`${session.id}.mp4`)!.uploaded_at);
   // Repeated completion does not create a second asset or processing job.
@@ -86,7 +89,7 @@ test("real one-hour H.264 upload is durably queued and stream-copied to HLS at i
   assert.throws(() => deleteLibraryVideo(`/api/media/${session.id}.mp4`, 0, { settings: DEFAULT_SETTINGS, version: 0, updatedAt: null }));
 });
 
-test("short clips loop and long clips trim to one hour without changing original bytes or resolution", async () => {
+test("short clips loop and long clips trim to one hour, preserving resolution and metadata while removing sources", async () => {
   const owner = getDatabase().prepare("SELECT owner FROM hls_worker WHERE id='main'").get()!.owner as string;
   for (const duration of [7, 7.5, 4200]) {
     const input = join(root, `${duration}.mp4`);
@@ -110,7 +113,48 @@ test("short clips loop and long clips trim to one hour without changing original
     const segments = parseHlsSegments(await readFile(join(dayDirectory(id), "index.m3u8"), "utf8"));
     assert.ok(Math.abs(segments.reduce((sum, segment) => sum + segment.duration, 0) - 3600) <= .3);
     assert.equal(findVideo(`${id}.mp4`)!.sha256, createHash("sha256").update(bytes).digest("hex"));
+    assert.equal(existsSync(join(process.env.UPLOAD_DIR!, `${id}.mp4`)), false);
   }
+});
+
+test("failed and interrupted processing retain their original files", async () => {
+  const owner = getDatabase().prepare("SELECT owner FROM hls_worker WHERE id='main'").get()!.owner as string;
+  for (const interrupted of [false, true]) {
+    assert.ok(acquireWorker(owner));
+    const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]);
+    const video = await saveVideo(bytes, "broken.mp4", "video/mp4");
+    const id = video.url.split("/").pop()!.replace(".mp4", "");
+    registerDayUpload(id, 0, findVideo(`${id}.mp4`)!);
+    const job = claimDayJob(owner)!; assert.equal(job.id, id);
+    const controller = new AbortController();
+    if (interrupted) controller.abort();
+    await processDayJob(job, owner, controller.signal);
+    assert.equal(dayRow(id).state, interrupted ? "queued" : "error");
+    assert.deepEqual(new Uint8Array(await readFile(join(process.env.UPLOAD_DIR!, `${id}.mp4`))), bytes);
+    deleteDayAsset(id, 0, { settings: DEFAULT_SETTINGS, version: 0, updatedAt: null });
+  }
+});
+
+test("a source deletion error keeps completed HLS playable and maintenance can retry", async context => {
+  const owner = getDatabase().prepare("SELECT owner FROM hls_worker WHERE id='main'").get()!.owner as string;
+  assert.ok(acquireWorker(owner));
+  const video = await saveVideo(new Uint8Array(await readFile(join(root, "source.mp4"))), "cleanup-retry.mp4", "video/mp4");
+  const id = video.url.split("/").pop()!.replace(".mp4", "");
+  registerDayUpload(id, 0, findVideo(`${id}.mp4`)!);
+  const job = claimDayJob(owner)!; assert.equal(job.id, id);
+  const unlink = context.mock.method(fs, "unlinkSync", () => { throw Object.assign(new Error("Deletion denied"), { code: "EACCES" }); });
+  syncBuiltinESMExports();
+  try { await processDayJob(job, owner, new AbortController().signal); }
+  finally { unlink.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(dayRow(id).state, "ready"); assert.equal(dayRow(id).error, null);
+  assert.ok(existsSync(join(process.env.UPLOAD_DIR!, `${id}.mp4`)));
+  const schedule = Array(24).fill(null); schedule[0] = id;
+  assert.equal(readyDayAssets(schedule).length, 1);
+  assert.equal(dayPlaylist(schedule).timeline.duration, 3600);
+  assert.equal(pruneReadyDaySources(id).files, 1);
+  assert.equal(existsSync(join(process.env.UPLOAD_DIR!, `${id}.mp4`)), false);
+  assert.ok(getDayState().slots[0].asset!.video.name);
+  deleteDayAsset(id, 0, { settings: DEFAULT_SETTINGS, version: 0, updatedAt: null });
 });
 
 test("Normal and 24/7 can be saved together, partial schedules work, and published deletions clear slots", async () => {

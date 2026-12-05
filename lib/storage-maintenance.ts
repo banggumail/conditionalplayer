@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { getDatabase, storagePaths, validVideoFilename } from "./storage.ts";
 import { readUpdateJob, updateDirectory, updateInProgress } from "./server-update.ts";
 import { UPLOAD_RETENTION_DAYS } from "./upload-protocol.ts";
+import { pruneReadyDaySources } from "./day-hls.ts";
 
 export const UPLOAD_RETENTION_MS = UPLOAD_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,5 +68,5 @@ export function pruneUpdateLogs(now = Date.now()) {
 
 export function runStorageMaintenance(now = Date.now()) {
   if (updateInProgress(readUpdateJob())) return null;
-  return { uploads: pruneExpiredUploads(now), logs: pruneUpdateLogs(now) };
+  return { uploads: pruneExpiredUploads(now), daySources: pruneReadyDaySources(), logs: pruneUpdateLogs(now) };
 }

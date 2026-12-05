@@ -160,6 +160,7 @@ try {
   const invalid = await upload(0, Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50]), 'broken.mp4');
   await waitFor(async () => (await json('/api/admin/day-videos')).slots[0].asset?.state === 'error', 'invalid MP4 rejection');
   assert.equal((await request(`/api/hls/${invalid}/index.m3u8`)).status, 404);
+  assert.equal((await request(`/api/media/${invalid}.mp4`)).status, 200, 'Failed HLS must retain its source for retry');
 
   const bytes = await readFile(source), ids = [];
   for (let hour = 0; hour < 23; hour++) ids.push(await upload(hour, bytes));
@@ -173,23 +174,26 @@ try {
   }, '24 real hourly HLS jobs');
   for (const slot of ready.slots) { assert.equal(slot.asset.width, 160); assert.equal(slot.asset.height, 90); }
   const normal = await json('/api/admin/videos'); assert.ok(!normal.videos.some(video => ids.some(id => video.url.includes(id))));
-  assert.equal(hash(new Uint8Array(await (await request(`/api/media/${ids[0]}.mp4`)).arrayBuffer())), hash(bytes));
+  for (const id of ids) assert.equal((await request(`/api/media/${id}.mp4`)).status, 404, 'Ready HLS must no longer retain its source');
+  assert.equal(ready.slots[0].asset.video.size, bytes.length);
   const admin = await (await request('/admin', { headers })).text();
   assert.equal((admin.match(/aria-label="Upload \d{2}:00/g) || []).length, 0);
   assert.ok(!admin.includes('aria-label="24/7 모드"'));
   assert.ok(admin.includes('id="normal-videos-heading">Normal</h3>'));
   assert.ok(admin.includes('id="day-videos-heading">24/7 '));
-  assert.ok(admin.includes('aria-label="Apply videos"'));
-  assert.ok(admin.includes('data-playback-source="background"'));
+  assert.ok(admin.includes('aria-label="Apply conditions"'));
+  assert.ok(admin.includes('HLS 처리 완료 후 서버의 원본 파일은 자동 삭제됩니다.'));
+  assert.ok((await (await request('/')).text()).includes('data-playback-source="background"'));
   assert.ok(admin.indexOf('class="preview-title"') < admin.indexOf('id="title-heading"'));
   assert.ok(admin.includes('class="admin-videos-column"'));
   assert.ok(!admin.includes('role="switch"'));
-  assert.ok(admin.includes('aria-label="Normal 재생"'));
-  assert.ok(admin.includes('aria-label="24/7 재생"'));
+  assert.ok(admin.includes('aria-label="Always"'));
+  assert.ok(admin.includes('aria-label="Always 재생 소스"'));
+  assert.ok(admin.includes('aria-label="Conditional"'));
   assert.ok(!admin.includes('>Replace<') && !admin.includes('>Preview</button>'));
   assert.ok(admin.includes('class="day-slot-list" role="list"'));
   assert.equal((admin.match(/class="day-slot" role="listitem"/g) || []).length, 24);
-  assert.ok(admin.includes('class="condition-controls" disabled=""'));
+  assert.ok(admin.includes('class="condition-controls normal-playback-conditions"'));
   assert.ok(!admin.includes('<option value="always"'));
 
   await publish({ playbackMode: 'day', daySchedule: ids, playbackSources: { normal: false, day: false } });
@@ -213,15 +217,15 @@ try {
   assert.equal((await request('/api/admin/videos', { method: 'DELETE', headers, body: JSON.stringify({ url: `/api/media/${ids[0]}.mp4`, version: snapshot.version, password }) })).status, 409);
   await publish({ playbackSources: { normal: true, day: true }, conditionSource: 'day', matchMode: 'all' });
   const enabledHtml = await (await request('/admin', { headers })).text();
-  assert.match(enabledHtml, /aria-label="Normal 재생"[^>]*checked/);
-  assert.match(enabledHtml, /aria-label="24\/7 재생"[^>]*checked/);
-  assert.ok(enabledHtml.includes('aria-label="조건 충족 시 재생"'));
+  assert.match(enabledHtml, /aria-label="Always"[^>]*checked/);
+  assert.match(enabledHtml, /aria-label="Conditional"[^>]*checked/);
+  assert.ok(enabledHtml.includes('aria-label="조건 1 재생 소스"'));
   assert.ok(enabledHtml.includes('data-playback-source="normal"'));
   assert.ok(!enabledHtml.includes('class="condition-controls" disabled=""'));
   await publish({ playbackSources: { normal: false, day: true } });
   const singleSourceHtml = await (await request('/admin', { headers })).text();
-  assert.ok(!singleSourceHtml.includes('aria-label="조건 충족 시 재생"'));
-  assert.ok(singleSourceHtml.includes('data-playback-source="background"'));
+  assert.ok(singleSourceHtml.includes('aria-label="Always 재생 소스"'));
+  assert.ok((await (await request('/')).text()).includes('data-playback-source="background"'));
   const normal1080 = join(root, 'normal-1080.mp4');
   await ffmpeg(['-f', 'lavfi', '-i', 'color=c=navy:s=1920x1080:r=1', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', normal1080]);
   const normalBytes = await readFile(normal1080);
@@ -232,11 +236,13 @@ try {
   await publish({ video: normalUpload.video, playbackSources: { normal: true, day: true }, weatherEnabled: false, conditionSource: 'normal' });
   const alwaysNormal = await (await request('/')).text();
   assert.ok(alwaysNormal.includes('data-playback-source="normal"'));
-  assert.ok(alwaysNormal.includes(`src="${normalUpload.video.url}"`));
+  // The shared video element receives its source after client hydration.
+  assert.ok(alwaysNormal.includes(normalUpload.video.url));
+  assert.ok(alwaysNormal.includes('aria-label="관람 영상"'));
   const alwaysAdmin = await (await request('/admin', { headers })).text();
-  assert.ok(alwaysAdmin.includes('aria-label="Condition 적용"'));
-  assert.ok(alwaysAdmin.includes('aria-label="항상 재생할 영상"'));
-  assert.ok(alwaysAdmin.includes('class="condition-controls" disabled=""'));
+  assert.ok(alwaysAdmin.includes('aria-label="Conditional"'));
+  assert.ok(alwaysAdmin.includes('aria-label="Normal 영상 선택"'));
+  assert.ok(!alwaysAdmin.includes('class="condition-controls normal-playback-conditions"'));
   await publish({ conditionSource: 'day' });
   assert.ok((await (await request('/')).text()).includes('data-playback-source="day"'));
   await publish({ playbackSources: { normal: true, day: false }, weatherEnabled: true });
@@ -262,7 +268,7 @@ try {
   assert.equal((await request(`/api/hls/${replacement}/segment-00000.ts`)).status, 404);
   await publish({ daySchedule: Array(24).fill(null) });
   assert.equal((await request('/api/day-playlist?revision=old')).status, 404);
-  console.log(JSON.stringify({ status: 'passed', hours: 24, segments: 14400, checks: ['favicon conversion, previews and Apply', 'favicon auth and cache handling', 'background noise removal', 'Normal 1080p resumable upload', 'single-video Apply', 'empty-hour timeline', 'real hourly uploads', 'H.264 validation', 'short clip looping', 'invalid MP4 rejection', 'worker restart recovery', 'unchanged original bytes/resolution', '24/7 list rendering', 'checkbox routing and matching source selection', 'Condition checkbox disables weather gating', 'continuous HLS timeline', 'range requests', 'password deletion', 'applied slot deletion', 'draft replacement', 'condition routing independent of legacy mode'], isolation: 'Temporary database and upload directory; user data untouched.' }));
+  console.log(JSON.stringify({ status: 'passed', hours: 24, segments: 14400, checks: ['favicon conversion, previews and Apply', 'favicon auth and cache handling', 'background noise removal', 'Normal 1080p resumable upload', 'single-video Apply', 'empty-hour timeline', 'real hourly uploads', 'H.264 validation', 'short clip looping', 'invalid MP4 rejection', 'worker restart recovery', 'ready source cleanup and failed source retention', 'unchanged resolution and source metadata', '24/7 list rendering', 'checkbox routing and matching source selection', 'Condition checkbox disables weather gating', 'continuous HLS timeline', 'range requests', 'password deletion', 'applied slot deletion', 'draft replacement', 'condition routing independent of legacy mode'], isolation: 'Temporary database and upload directory; user data untouched.' }));
 } catch (error) {
   console.error(logs.slice(-4000)); throw error;
 } finally {

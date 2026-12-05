@@ -72,6 +72,7 @@ export default function DaySlots({ initialState, initialUploads, snapshot, busy,
   }
   return <div className="day-slots-panel">
     <p className="day-slots-summary" role="status"><span>KST (UTC+09:00)</span><span className="day-worker-status" data-online={state.workerOnline}>{state.workerOnline ? "HLS worker online" : "HLS worker offline"}</span></p>
+    <p className="admin-help">HLS 처리 완료 후 서버의 원본 파일은 자동 삭제됩니다. 원본은 별도로 보관해주세요.</p>
     {!state.workerOnline && <p className="admin-help">HLS 작업자가 연결되지 않았습니다. 서버의 npm run worker 실행 상태를 확인해주세요.</p>}
     <input ref={input} hidden type="file" accept="video/mp4,.mp4" onChange={event => {
       const file = event.target.files?.[0]; if (file) { setError(""); uploads.addFiles([file], selectedHour.current); } event.target.value = "";

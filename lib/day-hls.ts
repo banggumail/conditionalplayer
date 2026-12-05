@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { lstatSync, readFileSync, unlinkSync } from "node:fs";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { dayDirectory, dayRow, DayError, type DayRow } from "./day-store.ts";
-import { getDatabase, storagePaths } from "./storage.ts";
+import { findVideo, getDatabase, storagePaths, validVideoFilename } from "./storage.ts";
 import type { HlsSegment } from "./day-protocol.ts";
 import { assertUploadSpace, reservedUploadBytes } from "./upload-space.ts";
 
@@ -47,6 +48,51 @@ export function parseHlsSegments(text: string): HlsSegment[] {
   return segments;
 }
 
+function validateHlsFiles(directory: string): HlsSegment[] {
+  if (!lstatSync(directory).isDirectory()) throw new Error("HLS 저장 경로를 확인해주세요.");
+  const playlist = join(directory, "index.m3u8");
+  if (!lstatSync(playlist).isFile()) throw new Error("HLS 재생목록을 확인해주세요.");
+  const segments = parseHlsSegments(readFileSync(playlist, "utf8"));
+  for (const segment of segments) {
+    const file = lstatSync(join(directory, segment.file));
+    if (!file.isFile() || !file.size) throw new Error("HLS 조각 파일이 누락되었거나 비어 있습니다.");
+  }
+  return segments;
+}
+
+// Keep the metadata and ready asset: only the redundant source file is removed.
+// The write transaction prevents retries/deletions from changing the asset mid-check.
+export function pruneReadyDaySources(id?: string) {
+  const db = getDatabase(), result = { files: 0, bytes: 0, errors: 0 };
+  const candidates = (id
+    ? db.prepare("SELECT id FROM day_assets WHERE state='ready' AND id=?").all(id)
+    : db.prepare("SELECT id FROM day_assets WHERE state='ready'").all()) as { id: string }[];
+  for (const candidate of candidates) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = dayRow(candidate.id);
+      if (row.state !== "ready") { db.exec("COMMIT"); continue; }
+      if (!validVideoFilename(row.filename) || !findVideo(row.filename)) throw new Error("원본 영상 기록을 확인해주세요.");
+      const source = join(storagePaths().uploadDir, row.filename);
+      let file;
+      try { file = lstatSync(source); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        db.exec("COMMIT"); continue;
+      }
+      if (!file.isFile()) throw new Error("원본 영상 저장 경로를 확인해주세요.");
+      const segments = validateHlsFiles(dayDirectory(row.id));
+      if (JSON.stringify(segments) !== row.segments) throw new Error("HLS 재생목록과 영상 기록이 일치하지 않습니다.");
+      unlinkSync(source);
+      db.exec("COMMIT");
+      result.files++; result.bytes += file.size;
+    } catch {
+      db.exec("ROLLBACK"); result.errors++;
+    }
+  }
+  return result;
+}
+
 function execute(binary: string, args: string[], signal: AbortSignal, onProgress?: (text: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"], signal });
@@ -86,7 +132,7 @@ export function claimDayJob(owner: string): DayRow | null {
 export async function processDayJob(job: DayRow, owner: string, signal: AbortSignal) {
   const target = dayDirectory(job.id), temporary = `${target}.work-${owner}`;
   const source = join(storagePaths().uploadDir, job.filename);
-  let lastProgress = 0;
+  let lastProgress = 0, ready = false;
   try {
     const info = validateDayProbe(JSON.parse(await execute(process.env.FFPROBE_PATH || "ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-of", "json", source], signal)));
     signal.throwIfAborted();
@@ -111,18 +157,23 @@ export async function processDayJob(job: DayRow, owner: string, signal: AbortSig
           .run(Math.min(99, Number(elapsed) / 1_000_000 / 36), Date.now(), job.id, owner);
       }
     });
-    const segments = parseHlsSegments(await readFile(join(temporary, "index.m3u8"), "utf8"));
-    for (const segment of segments) if (!(await stat(join(temporary, segment.file))).isFile()) throw new Error("HLS 조각 파일이 누락되었습니다.");
+    const segments = validateHlsFiles(temporary);
     signal.throwIfAborted();
     const current = dayRow(job.id);
     if (current.state !== "processing" || current.owner !== owner) throw new DayError(409, "처리 소유권이 변경되었습니다.");
     // The directory becomes publicly visible only when all files and the DB state are ready.
     await rm(target, { recursive: true, force: true });
     await rename(temporary, target);
-    getDatabase().prepare(`UPDATE day_assets SET state='ready',width=?,height=?,duration=?,fps=?,audio=?,segments=?,progress=100,error=NULL,owner=NULL,updated_at=?
-      WHERE id=? AND owner=? AND state='processing'`).run(info.width, info.height, info.duration, info.fps, info.audio, JSON.stringify(segments), Date.now(), job.id, owner);
+    ready = getDatabase().prepare(`UPDATE day_assets SET state='ready',width=?,height=?,duration=?,fps=?,audio=?,segments=?,progress=100,error=NULL,owner=NULL,updated_at=?
+      WHERE id=? AND owner=? AND state='processing'`).run(info.width, info.height, info.duration, info.fps, info.audio, JSON.stringify(segments), Date.now(), job.id, owner).changes === 1;
   } catch (error) {
     getDatabase().prepare("UPDATE day_assets SET state=?,progress=0,error=?,owner=NULL,updated_at=? WHERE id=? AND owner=? AND state='processing'")
       .run(signal.aborted ? "queued" : "error", signal.aborted ? null : error instanceof Error ? error.message : "HLS 처리에 실패했습니다.", Date.now(), job.id, owner);
   } finally { await rm(temporary, { recursive: true, force: true }); }
+  // Cleanup failure must never turn a published HLS asset into a failed job.
+  if (ready) {
+    try {
+      if (pruneReadyDaySources(job.id).errors) console.warn("24/7 source cleanup will retry during storage maintenance.");
+    } catch { console.warn("24/7 source cleanup will retry during storage maintenance."); }
+  }
 }
